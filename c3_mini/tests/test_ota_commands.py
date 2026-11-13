@@ -155,6 +155,22 @@ class PinAndRecoveryTests(unittest.TestCase):
         self.assertEqual(self.state.load_state()["request_id"],"original-trial")
         self.assertEqual(self.events,[("failed",{"reason":"transaction_pending"})])
 
+    def test_real_trial_confirmation_replaces_kowalski_legacy_test_version(self):
+        self.state.set_state("idle",current_version="test-ota-1")
+        manifest = self.fixture.staged()
+        manifest["firmware_version"] = "2026-11-13_04"
+        self.fixture.recovery.activate(manifest)
+        self.fixture.recovery.boot_check()
+        tree = ast.parse((ROOT/"main.py").read_text(encoding="utf-8"))
+        function = next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=="check_ota_trial")
+        ns = {"time":types.SimpleNamespace(ticks_ms=lambda:30000,ticks_diff=lambda a,b:a-b),
+              "ota_state":self.state,"ota_recovery":self.fixture.recovery,
+              "machine":self.fixture.machine,"FIRMWARE_VERSION":"2026-11-13_04"}
+        exec(compile(ast.Module(body=[function],type_ignores=[]),"main.py","exec"),ns)
+        self.assertTrue(ns["check_ota_trial"]({"subscribed":True,"last_diag_ok":True},0))
+        self.assertEqual(self.state.load_state()["current_version"],"2026-11-13_04")
+        self.assertFalse(self.fixture.recovery.pending())
+
 
 class MainStatusTests(unittest.TestCase):
     def setUp(self):
