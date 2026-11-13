@@ -1,5 +1,19 @@
 # Pengy — kontekst za agente
 
+## Ova izdvojena kopija: OTA grana — 2026-11-13
+
+- Grana `codex/ota-stability`, lokalni razvojni `2026-11-13_04`.
+  [Promene i dokazi](docs/OTA_STABILITY_2026-11-13.md). 125 host testova i prava
+  lab OTA serija `.01 → .02 → .03 → .04`, uključujući odbijanje pogrešnog
+  manifest hash-a, isti request ID do confirmed-a, config nepromenjen.
+- COM12 lab sada `.04`, identitet 1cdbd45c00f8/pengy-lab-sps30-00f8; nije
+  produkcioni Kowalski. Proizvodni uređaji i shared latest nisu dirani.
+- Glavni checkout i Kowalski USB paket ostaju `.01`. Ne prepisivati ga ovim
+  draftom. Ovaj izvor je izdvojena radna kopija za granu, nije aktivni develop.
+- Nova komanda opciono prihvata device/request_id/manifest_url/manifest_sha256;
+  override zahteva tačan UID i hash. Retained OTA odbijen. Pratiti /ota_status
+  i OTA metapodatke /diag, ne poistovećivati PUBACK sa potvrđenim update-om.
+
 ## Kowalski spreman USB upgrade / PM kanali — 2026-11-13
 
 - [USB postupak](docs/KOWALSKI_USB_UPGRADE_2026-11-13.md),

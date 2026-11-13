@@ -36,6 +36,9 @@ class MaintenanceHandler:
         self._ota_payload = None
         self.sps30_request = None
         self._sps30_seq = None
+        self.ota_status = []
+        self.ota_active = False
+        self._ota_sequence = 0
 
     # ----------------------------------------------------------------------
     # PUBLIC API
@@ -71,7 +74,7 @@ class MaintenanceHandler:
         if op == "sps30_diag":
             self._handle_sps30(data, retained)
         elif op == "ota":
-            self._handle_ota(data)
+            self._handle_ota(data, retained)
         elif op == "reboot":
             self._handle_reboot()
         elif op == "ping":
@@ -134,13 +137,24 @@ class MaintenanceHandler:
         payload = self._ota_payload
         self.ota_requested = False
         self._ota_payload = None
+        self.ota_active = True
         return True, payload
 
     # ----------------------------------------------------------------------
     # INTERNAL HANDLERS
     # ----------------------------------------------------------------------
 
-    def _handle_ota(self, data):
+    def _ota_report(self, request_id, status, reason=None):
+        report = {"request_id":request_id, "status":status}
+        if reason:
+            report["reason"] = reason
+        if len(self.ota_status) < 4:
+            self.ota_status.append(report)
+
+    def consume_ota_status(self):
+        return self.ota_status.pop(0) if self.ota_status else None
+
+    def _handle_ota(self, data, retained=False):
         """
         OTA komanda – poštuje security flagove iz config-a:
         security.ota_enabled (default True)
@@ -150,9 +164,21 @@ class MaintenanceHandler:
         (init_mqtt_clients).
         """
         security_cfg = self.config.get("security", {})
+        request_id = data.get("request_id")
+        if request_id is not None and (not isinstance(request_id, str) or not 1 <= len(request_id) <= 48
+                or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for c in request_id)):
+            return
+        if request_id is None:
+            self._ota_sequence += 1
+            request_id = "legacy-" + str(self._ota_sequence)
+
+        if retained:
+            self._ota_report(request_id, "rejected", "retained_command")
+            return
 
         ota_enabled = security_cfg.get("ota_enabled", True)
         if not ota_enabled:
+            self._ota_report(request_id, "rejected", "ota_disabled")
             print("[OTA] Ignoring OTA – security.ota_enabled = False")
             return
 
@@ -160,12 +186,37 @@ class MaintenanceHandler:
         if expected_token:
             msg_token = data.get("token")
             if not msg_token or str(msg_token) != str(expected_token):
+                self._ota_report(request_id, "rejected", "unauthorized")
                 print("[OTA] Token mismatch or missing. Ignoring OTA.")
                 return
 
-        print("🚀 [OTA] OTA requested via MQTT (security checks passed)")
+        if self.ota_requested or self.ota_active:
+            self._ota_report(request_id, "rejected", "request_pending")
+            return
+        target = data.get("device")
+        if target is not None and target != self.uid:
+            self._ota_report(request_id, "rejected", "wrong_device")
+            return
+        url, digest = data.get("manifest_url"), data.get("manifest_sha256")
+        if (url is None) != (digest is None):
+            self._ota_report(request_id, "rejected", "override_requires_url_and_hash")
+            return
+        if url is not None:
+            secure = security_cfg.get("require_secure_ota", False)
+            if (target != self.uid or not isinstance(url, str) or not 1 <= len(url) <= 512
+                    or not url.startswith(("https://",) if secure else ("https://", "http://"))
+                    or not isinstance(digest, str) or len(digest) != 64
+                    or any(c not in "0123456789abcdef" for c in digest)):
+                self._ota_report(request_id, "rejected", "invalid_manifest_override")
+                return
+        # Store only reviewed fields, never keep or report the command token.
+        request = {"request_id":request_id}
+        if url is not None:
+            request.update(manifest_url=url, manifest_sha256=digest)
+        print("[OTA] Authenticated request accepted", request_id)
         self.ota_requested = True
-        self._ota_payload = data
+        self._ota_payload = request
+        self._ota_report(request_id, "accepted")
 
     def _handle_reboot(self):
         print("[Maintenance] Reboot requested – rebooting device.")
