@@ -16,6 +16,14 @@ def _as_list(val):
     return [val]
 
 
+def _sps30(i2c, device_cfg):
+    sensor = Sps30Sensor(i2c, diagnostics=device_cfg.get("sps30_diagnostics") is True)
+    # This release enables capture for Kowalski without rewriting his config.
+    from sensors.sps30_capture import for_device
+    sensor.capture = for_device(device_cfg.get("uid"))
+    return sensor
+
+
 def create_sensors(device_cfg: dict) -> list:
     """
     device_cfg – config['device'] iz config.json, npr:
@@ -58,7 +66,7 @@ def create_sensors(device_cfg: dict) -> list:
                 if name == "sen55":
                     sensors.append(Sen55Sensor(i2c))
                 elif name == "sps30":
-                    sensors.append(Sps30Sensor(i2c, diagnostics=device_cfg.get("sps30_diagnostics") is True))
+                    sensors.append(_sps30(i2c, device_cfg))
                 elif name == "bme280":
                     # opcioni override adrese:
                     # device_cfg["bme280_address"] = 0x76 ili 0x77
@@ -94,7 +102,7 @@ def create_sensors(device_cfg: dict) -> list:
             except Exception as ex:
                 print("Failed to init sensor sen55 ->", ex)
             try:
-                sensors.append(Sps30Sensor(i2c, diagnostics=device_cfg.get("sps30_diagnostics") is True))
+                sensors.append(_sps30(i2c, device_cfg))
             except Exception as ex:
                 print("Failed to init sensor sps30 ->", ex)
 

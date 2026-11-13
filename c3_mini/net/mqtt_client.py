@@ -313,6 +313,7 @@ def setup_downlink(client, topic: str, callback):
         return False
 
     try:
+        client.callback_metadata = True
         client.set_callback(callback)
         client.subscribe(topic)
         print("Subscribed for commands on", topic)

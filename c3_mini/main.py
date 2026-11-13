@@ -18,6 +18,8 @@ import offline_buffer
 from maintenance_handler import MaintenanceHandler
 from ota import ota_manager
 from ota import ota_state
+import ota_recovery
+from sensors.sps30_service import Sps30Service
 from sensors.manager import SensorManager
 from sensors.factory import create_sensors
 from sensors.pm_validation import first_value, PM25_KEYS, PM10_KEYS, sanitize_pm
@@ -30,7 +32,7 @@ except ImportError:
     get_last_sc = None
 
 
-FIRMWARE_VERSION = "2026-11-09_01"
+FIRMWARE_VERSION = "2026-11-13_01"
 CONFIG_FILE = "config.json"
 UNIX_EPOCH_OFFSET = 946684800  # seconds from 1970 → 2000
 
@@ -445,16 +447,15 @@ def init_mqtt_clients(config, sensor_manager, uid):
         base_topic = cfg.get("base_topic", "pengy/rs/nis")
         cmd_topic = "{}/{}/cmd/#".format(base_topic, uid)
 
-        ota_slot = {
-            "name": entry["name"],
-            "cfg": cfg,
-            "client": None,
+        # Publish and command paths must share the SAME connection state.
+        ota_slot = entry
+        ota_slot.update({
             "subscribed": False,
             "maintenance": None,
             "cmd_topic": cmd_topic,
             "next_retry_ts": 0,
             "cooldown_s": 30,   # OTA reconnect cadence
-        }
+        })
 
         print("[OTA] Will use", entry["name"], "for OTA commands.")
         break
@@ -497,6 +498,8 @@ def publish_to_all(mqtt_clients, ota_slot, config, sensor_manager, uid, payload_
         diag_set_stage("MQTT_AFTER_PUBLISH_BEFORE_LOOP_" + msg_type.upper())
         
         ok_any = ok_any or ok
+        if ok and msg_type == "diag":
+            entry["last_diag_ok"] = True
 
         if not ok and net_err:
             print("[MQTT] Failed on", entry["name"], "net err")
@@ -649,6 +652,33 @@ def add_sensor_diagnostics(payload, manager):
         pass
 
 
+def publish_sps30_capture(manager, ota_slot, uid, wdt=None):
+    if not ota_slot or not ota_slot.get("client") or not ota_slot.get("subscribed"):
+        return
+    for sensor in manager.sensors:
+        capture = getattr(sensor, "capture", None)
+        if capture is None:
+            continue
+        try:
+            report = capture.take_due()
+            if report is None:
+                return
+            report.update(device=uid, fw=FIRMWARE_VERSION)
+            topic = "{}/{}/sps30_raw".format(ota_slot["cfg"]["base_topic"], uid)
+            wdt_feed(wdt)
+            _, ok, _, reconnected = _mqtt_publish_entry(
+                ota_slot, uid, topic, ujson.dumps(report), retain=False,
+                msg_type="sps30_raw", from_flush=True)
+            capture.sent(ok)
+            if reconnected:
+                ota_slot["subscribed"] = False
+            wdt_feed(wdt)
+        except Exception:
+            # No offline diagnostic queue and no effect on normal measurements.
+            capture.sent(False)
+        return
+
+
 def calculate_aggregated(measurements, agg_window):
     measurements = [sanitize_pm(m) for m in (measurements or []) if m]
     if not measurements:
@@ -678,7 +708,7 @@ def calculate_aggregated(measurements, agg_window):
 # OTA CYCLE HANDLER
 # ---------------------------------------------------------------------------
 
-def handle_ota_cycle(maintenance, config):
+def handle_ota_cycle(maintenance, config, wdt=None):
     """
     Proverava da li je OTA zatražen i pokreće update.
     Ako OTA uspe → machine.reset() i ova funkcija se ne vraća.
@@ -693,7 +723,7 @@ def handle_ota_cycle(maintenance, config):
     print("[OTA] Update requested → running OTA")
     led_status.set_mode("OTA_IN_PROGRESS")
 
-    ok = ota_manager.start_update(config)
+    ok = ota_manager.start_update(config, feed=lambda: wdt_feed(wdt))
 
     if ok:
         # OTA manager će resetovati uređaj.
@@ -704,6 +734,20 @@ def handle_ota_cycle(maintenance, config):
         led_status.set_mode("OTA_ERROR")
     except:
         pass
+
+
+def check_ota_trial(ota_slot, started_ms):
+    if not ota_recovery.pending():
+        return
+    elapsed = time.ticks_diff(time.ticks_ms(), started_ms)
+    if (ota_slot and ota_slot.get("subscribed") and ota_slot.get("last_diag_ok")
+            and elapsed >= 30000):
+        ota_state.mark_successful(FIRMWARE_VERSION)
+        ota_recovery.confirm(FIRMWARE_VERSION)
+    elif elapsed >= 180000:
+        # A live loop with broken connectivity also needs a bounded trial.
+        print("[OTA] Trial has no confirmed command connection; retrying boot")
+        machine.reset()
 
 
 # ---------------------------------------------------------------------------
@@ -942,10 +986,11 @@ def main():
     last_minute_ts = time.time() + UNIX_EPOCH_OFFSET
     last_flush_ts = last_minute_ts
 
-    # OTA TRY_UPDATE → mark success
-    state = ota_state.load_state()
-    if state.get("state") == ota_state.STATE_TRY_UPDATE:
+    # A trial is confirmed only after command subscription + diagnostic publish.
+    if not ota_recovery.pending():
         ota_state.mark_successful(FIRMWARE_VERSION)
+    ota_health_start_ms = time.ticks_ms()
+    sps30_service = Sps30Service()
     
     WIFI_COOLDOWN_S = 15
     wifi_next_retry_ts = 0
@@ -1168,8 +1213,26 @@ def main():
             # OTA cycle
             maintenance = ota_slot["maintenance"] if ota_slot else None
             diag_set_stage("OTA_CYCLE")
-            handle_ota_cycle(maintenance, config)
+            handle_ota_cycle(maintenance, config, wdt)
             diag_set_stage("IDLE")
+
+            check_ota_trial(ota_slot, ota_health_start_ms)
+
+            request = maintenance.consume_sps30_request() if maintenance else None
+            sps30_service.tick(sensor_manager, request, trim_extremes)
+            if not in_safe_mode:
+                publish_sps30_capture(sensor_manager, ota_slot, uid, wdt)
+            if sps30_service.report_due() and ota_slot:
+                report = {"device": uid, "ts": now, "fw": FIRMWARE_VERSION,
+                          "sensor_diagnostics": {"Sps30Sensor": sps30_service.pending}}
+                topic = "{}/{}/diag".format(ota_slot["cfg"]["base_topic"], uid)
+                _, ok, _, reconnected = _mqtt_publish_entry(
+                    ota_slot, uid, topic, ujson.dumps(report), retain=False,
+                    msg_type="diag", from_flush=False)
+                if reconnected:
+                    ota_slot["subscribed"] = False
+                _ensure_ota_subscribed(ota_slot, config, sensor_manager, uid)
+                sps30_service.sent(ok)
             
             # ---------------------------
             # Sensor.Community independent timer
@@ -1265,7 +1328,13 @@ def main():
             
                 diag_set_stage("IDLE")
 
-                if pm25 is None and pm10 is None:
+                for sensor in sensor_manager.sensors:
+                    if getattr(sensor, "capture", None) is not None:
+                        sensor._capture_call("output", payload)
+
+                if sps30_service.busy():
+                    sensor_fail_streak = 0
+                elif pm25 is None and pm10 is None:
                     sensor_fail_streak += 1
                     print("[Sensor] fail streak:", sensor_fail_streak)
                 else:

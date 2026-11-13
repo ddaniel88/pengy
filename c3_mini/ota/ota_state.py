@@ -4,6 +4,7 @@ import ujson
 import os
 import gc
 import time
+from ota_recovery import write_json
 
 STATE_FILE = "ota_state.json"
 
@@ -49,19 +50,8 @@ def _atomic_write(data):
     """
     Sigurnije upisivanje: piši u .tmp pa rename.
     """
-    tmp_name = STATE_FILE + ".tmp"
-    try:
-        gc.collect()
-        with open(tmp_name, "w") as f:
-            f.write(ujson.dumps(data))
-        # ako je sve OK, zameni stari fajl
-        if STATE_FILE in os.listdir():
-            os.remove(STATE_FILE)
-        os.rename(tmp_name, STATE_FILE)
-    except Exception as exc:
-        print("OTA state save failed:", exc)
-    finally:
-        gc.collect()
+    write_json(STATE_FILE, data)
+    gc.collect()
 
 
 def save_state(state):
@@ -79,11 +69,7 @@ def ensure_initialized(current_version="unknown"):
     Ako postoji, samo osveži current_version ako je unknown.
     """
     state = load_state()
-    if state["current_version"] == "unknown" and current_version:
-        state["current_version"] = current_version
-        save_state(state)
-    elif state is _default_state():
-        # nikad viđen, setuj verziju
+    if state["current_version"] != current_version and current_version:
         state["current_version"] = current_version
         save_state(state)
     return state
