@@ -19,8 +19,21 @@ komanda nije poslata pri ovoj proveri. Dokazi su u
 
 Postojeći filter 0..1000 namerno propušta konačne vrednosti 200..400; on
 proverava broj i granice, ne fizičku tačnost senzora. Nije promenjen prag niti
-uveden faktor. Raniji sirovi odgovori dokazuju digitalni izvor >1000, dok za
-novu epizodu treba zasebno povezati novi raw paket i njegov minut.
+uveden faktor.
+
+U istoj pasivnoj proveri stigao je novi raw ciklus 43 sa tri puna 60-bajtna
+primera, READY=true, svih 20 CRC reči ispravno. Nezavisni PC dekoder daje
+PM2.5 **298.116119, 299.436523, 299.000824 µg/m³**, isto kao uređaj. PC provera
+svih deset dekodiranih uzoraka ciklusa i postojeće trim aritmetike daje
+297.58337, a stvarni isti MQTT minut 297.58336 µg/m³; razlika je u granicama
+JSON/float preciznosti. Nema CRC/decode/odluka/aritmetika neslaganja.
+`kowalski-returned-field-decoded.json` čuva rezultat nezavisne provere.
+
+Dakle i sadašnji opseg 200+ već postoji u digitalnom SPS30 odgovoru, bez
+uvećanja u dekodiranju/usrednjavanju. Ovo ne dokazuje fizičku tačnost niti
+razdvaja hardverski/senzorski/naponski uzrok. Tokom nove sesije do ciklusa43:
+430 prihvaćenih čitanja, 0 CRC/read/READY grešaka, 0 overrange, START brojač1.
+Host watcher je zatvoren posle snimka; ograničeni firmware capture ostaje.
 
 ### Proverena instalacija
 
