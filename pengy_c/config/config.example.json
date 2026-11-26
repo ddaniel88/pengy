@@ -1,0 +1,62 @@
+{
+  "wifi": {
+    "ssid": "MOJA_MREZA",
+    "password": "LOZINKA"
+  },
+  "device": {
+    "board": "esp32s3_n16r8",
+    "uid": "pengy-wifi-primer-0000",
+    "name": "Primer",
+    "lat": 43.0,
+    "lon": 22.7,
+    "altitude": 400,
+    "sensors": ["sps30", "bme280"]
+  },
+  "mqtt_primary": {
+    "enabled": true,
+    "host": "xxxxxxxx.s1.eu.hivemq.cloud",
+    "port": 8883,
+    "tls": true,
+    "username": "KORISNIK",
+    "password": "LOZINKA",
+    "base_topic": "pengy/rs/grad",
+    "retain": false,
+    "keepalive_s": 60
+  },
+  "sampling": {
+    "sample_interval_s": 3,
+    "trim": true,
+    "agg_window": 10
+  },
+  "external": {
+    "sensor_community": {
+      "enabled": true,
+      "base_url": "https://api.sensor.community/v1/push-sensor-data/",
+      "sensor_id": "esp32-xxxxxxxx",
+      "interval_seconds": 145,
+      "software_version": "pengy-wifi-1.0",
+      "sc_socket_timeout_s": 5,
+      "pressure_unit": "hPa"
+    }
+  },
+  "security": {
+    "ota_enabled": true,
+    "ota_token": "DUGACAK_NASUMICAN_TOKEN"
+  },
+  "ota": {
+    "manifest_url": "https://raw.githubusercontent.com/KORISNIK/REPO/GRANA/pengy_c/releases/{chip}/manifest.json"
+  },
+  "recovery": {
+    "periodic_diag_s": 600,
+    "no_publish_reboot_min": 30
+  },
+  "power": {
+    "boot_quiet_s": 20
+  },
+  "led": {
+    "night_dim_enabled": true,
+    "night_start_hour_utc": 17,
+    "night_end_hour_utc": 6,
+    "night_brightness_percent": 10
+  }
+}

@@ -1,0 +1,31 @@
+// Collects the samples of one minute and computes the average per field.
+//
+// PM rule (same as in the MicroPython version): if at least one PM value in the
+// minute is outside 0..1000 µg/m³ or is not a finite number, the whole PM group
+// of that minute is omitted. The value is not clamped to 1000 and not replaced with zero.
+// Meteo fields are still sent. 0 and 1000 are valid values.
+#pragma once
+
+#include "logic/measurement.h"
+
+bool pm_value_valid(double v);
+
+// Average of the sorted values; if trim=true and there are more than 2 values,
+// one smallest and one largest value are discarded. n must be > 0.
+double trimmed_mean(const double* values, int n, bool trim);
+
+class MinuteWindow {
+public:
+    static constexpr int kMaxSamples = 64;
+
+    void reset();
+    void add(const Sample& s);
+    Record close(bool trim) const;  // does not clear the window; the caller sets ts
+    int samples() const { return samples_; }
+
+private:
+    double values_[kFieldCount][kMaxSamples] = {};
+    int count_[kFieldCount] = {};
+    int samples_ = 0;
+    bool pm_rejected_ = false;
+};

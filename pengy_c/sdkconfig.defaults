@@ -1,0 +1,31 @@
+# Common settings for all boards.
+# Board-specific settings are in sdkconfig.defaults.esp32s3 and sdkconfig.defaults.esp32.
+
+# Partitions: two OTA slots + coredump + storage (config.json)
+CONFIG_PARTITION_TABLE_CUSTOM=y
+
+# OTA: a new version is "on trial" until it confirms by itself that it works.
+# If it crashes or hangs before confirming, the bootloader reverts to the previous one.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Task watchdog: 60 s without check-in -> panic -> core dump -> restart
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=60
+CONFIG_ESP_TASK_WDT_PANIC=y
+
+# Core dump to flash, so that after a crash we know where it failed
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+
+# Certificate verification (HiveMQ, GitHub, Sensor.Community) via the built-in CA bundle
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
+
+# NTP: three servers, resynchronization every 1 h
+CONFIG_LWIP_SNTP_MAX_SERVERS=3
+CONFIG_LWIP_SNTP_UPDATE_DELAY=3600000
+
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y

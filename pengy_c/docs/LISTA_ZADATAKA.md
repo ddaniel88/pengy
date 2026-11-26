@@ -1,0 +1,284 @@
+# Pengy: lista zadataka
+
+Nastala 2026-11-26 iz [poređenja Python i C++ verzije](POREDJENJE_PYTHON_I_CPP.md) i
+tehničke dokumentacije obe verzije. Ovde je sve što je dobro uraditi i što nedostaje.
+
+**Kako se koristi:**
+- štikliraj stavku u pregledu kad je gotova;
+- u tabeli na dnu upiši datum i šta je provereno;
+- detalji svake stavke su ispod pregleda.
+
+Oznake:
+- 🔒 treba tvoje odobrenje (uređaj, brisanje, push, slanje komandi);
+- 🧭 treba tvoja odluka;
+- 🔧 izmena koda.
+
+## Pregled
+
+### A. Pre prelaska terenskih uređaja na C++ (ovim redom)
+
+- [ ] **A1** 🔒 Prvi upis C++ firmware-a na lab S3 (COM12)
+- [ ] **A2** Posmatranje lab ploče 24–48 h, uz test prekida Wi-Fi-ja i brokera
+- [ ] **A3** 🧭🔒 Odluka gde se objavljuju OTA izdanja, pa normalan OTA na lab ploči
+- [ ] **A4** 🔒 Namerni rollback na lab ploči (dva scenarija)
+- [ ] **A5** 🔧 Prijava rollback-a (`ota_status: rolled_back`)
+- [ ] **A6** 🔧 SPS30: daljinsko čišćenje, status u boot diag-u, test dekodiranja
+- [ ] **A7** 🧭 Ploča sa pravim SPS30 + BME280, paralelno sa Python uređajem
+- [ ] **A8** Potvrditi jedinicu pritiska za Sensor.Community (hPa ili Pa)
+- [ ] **A9** 🔧 Postupak prelaska terenskog uređaja i povratka na MicroPython
+- [ ] **A10** 🧭🔒 Commit `pengy_c` u posebnu granu
+
+### B. Poboljšanja C++ verzije (nisu blokirajuća)
+
+- [ ] **B1** 🔧 Odgovor na MQTT-u za odbijene komande
+- [ ] **B2** Test na ESP32 devkitu (4 MB, bez PSRAM-a)
+- [ ] **B3** Proveriti X-Pin za meteo podatke koji nisu sa BME280
+- [ ] **B4** SEN55 i SDS011 na hardveru, samo ako će se koristiti
+- [ ] **B5** Posmatrati restart „30 min bez potvrde“ tokom dužeg ispada brokera
+- [ ] **B6** 🔧 Sitnice iz pregleda koda (2026-11-26): `diag.cpp` poziva core dump funkcije
+  bez `#if` (build bi pao samo ako se core dump isključi u `sdkconfig`); u `sds011.cpp` jedna
+  `if` provera nikad ne može biti tačna (bezopasno, može da se ukloni)
+
+### C. Alati, server i proces
+
+- [ ] **C1** 🔧 Alat za slanje OTA komande sa proverom javnog manifesta
+- [ ] **C2** 🧭 Proveriti da ESP32-C3 server i baza prihvataju nove poruke i polja
+- [ ] **C3** 🧭 Postupak objavljivanja izdanja (zavisi od A3)
+
+### D. Python verzija (`c3_mini`) i repozitorijum
+
+- [ ] **D1** 🔒 Rotirati tajne i izbaciti `c3_mini/config.json` iz Git-a
+- [ ] **D2** 🧭 Samo ako prelazak kasni: zakrpe za `/config` i `reboot`
+- [ ] **D3** Javiti neusklađenosti Codex dokumenata sa kodom
+- [ ] **D4** 🧭 Link ka novoj dokumentaciji u `c3_mini/AGENTS.md`
+
+## Odluke koje čekaju tebe
+
+| Stavka | Pitanje |
+| --- | --- |
+| A1 | Da li smem da obrišem rezervnu S3 na COM12 (MicroPython `.04`) i upišem C++? |
+| A3, C3 | Gde se objavljuju OTA izdanja (`.bin` + manifest)? Npr. posebna grana javnog GitHub repozitorijuma ili GitHub Releases. |
+| A7 | Postoji li slobodan SPS30 + BME280, ili koji uređaj sme privremeno da posluži? |
+| A10 | Ime grane za commit i da li se radi push. |
+| C2 | Gde je izvorni kod ESP32-C3 servera i baze? |
+| D1 | Da li su tajne već rotirane posle nalaza od 2026-10-16? |
+| D2 | Da li se Python verzija uopšte dalje menja? |
+| D4 | Da li da se `AGENTS.md` (Codex fajl) dopuni linkom? |
+
+---
+
+## Detalji
+
+### A1. Prvi upis na lab S3 (COM12) 🔒
+
+- **Zašto:** C++ verzija nije pokrenuta ni na jednoj pravoj ploči.
+- **Kako:**
+  1. Bekap svih fajlova i config-a sa ploče (mpremote) u privatni folder. Config ide u
+     `pengy_c/config/device/config.json`, koji je u `.gitignore`.
+  2. U config dodaj `ota.manifest_url`. Ostavi lab UID `pengy-lab-sps30-00f8`; nikad ne
+     koristi UID terenskog uređaja.
+  3. `idf.py -B build-esp32s3 -p COM12 erase-flash`, pa
+     `.\tools\build.ps1 -Target esp32s3 -Port COM12 -Flash -Monitor`.
+- **Gotovo kad:**
+  - u logu se vide `wifi: connected`, `mqtt: connected` i `time synchronized`;
+  - na brokeru postoje `status=online` i boot `diag` sa ispravnim `reset_reason`;
+  - prvi `minute` stiže posle oko 2 min.
+- **Napomena:** SPS30 nije priključen na ovu ploču. Ako je priključen BME280, proveriće se
+  meteo; ako nije, minuti neće imati podatke i neće se slati, što je očekivano ponašanje.
+
+### A2. Posmatranje 24–48 h
+
+- **Proveriti:**
+  - minut stiže svakog minuta i `ts` je poravnat;
+  - `agg` stiže na :00, :10…;
+  - `heap_min_free` se ne smanjuje iz dana u dan;
+  - `mqtt_dropped` i prekidi su mali;
+  - nema neočekivanih reseta.
+- **Testovi prekida:**
+  - ruter isključen 2 min i 40 min. Posle 30 min bez potvrde očekuje se restart;
+  - pogrešna MQTT lozinka (privremeno, na lab ploči);
+  - nestanak struje.
+- **Gotovo kad:** svi slučajevi su zapisani u tabelu na dnu, uz broj reseta i razloge.
+
+### A3. OTA hosting i normalan OTA 🧭🔒
+
+- **Odluka:** HTTPS adresa za `releases/<chip>/manifest.json` i `.bin`. Mora imati važeći
+  sertifikat, jer uređaj proverava CA.
+- **Kako:**
+  1. Povećaj `PROJECT_VER`, build, pa `tools/make_release.py ... --base-url https://...`.
+  2. Objavi, pa pošalji `{"op":"ota","token":…,"request_id":…}` bez retain-a.
+- **Gotovo kad:** stigne `accepted → downloading → rebooting → confirmed`, a boot diag
+  pokazuje novu `fw`, drugi `partition` i `ota_state: valid`.
+
+### A4. Namerni rollback 🔒
+
+- **Scenario 1:** verzija koja ne šalje boot diag (privremeno isključen `send_boot_diag`).
+  Očekivanje: posle oko 600 s ploča se vraća na prethodnu verziju.
+- **Scenario 2:** verzija koja pada odmah pri startu (npr. `abort()` u `app_main`).
+  Očekivanje: bootloader vraća staru verziju pri sledećem boot-u.
+- **Gotovo kad:** u oba slučaja boot diag pokazuje staru `fw` i slot. Posle A5 stiže i
+  `rolled_back`.
+
+### A5. Prijava rollback-a 🔧
+
+- **Zašto:** danas se posle povratka ne vidi da je OTA propao. Vidi se samo stara verzija.
+- **Kako:**
+  1. U `ota_init()` pozvati `esp_ota_get_last_invalid_partition()`. Ako postoji, pročitati
+     verziju sa `esp_ota_get_partition_description()`.
+  2. Ako u NVS-u postoji `ota_req`, a ovo nije probni boot, zapamtiti da treba poslati
+     `ota_status: rolled_back` sa `request_id` i odbijenom verzijom.
+  3. Poslati kad se MQTT poveže, a `ota_req` obrisati tek posle potvrde brokera.
+  4. U boot diag dodati `ota_last_invalid` (verzija odbijene slike).
+  5. Nova `PROJECT_VER`, test u QEMU-u ako je moguće, a zatim provera kroz A4.
+- **Fajlovi:** `main/ota_update.*`, `main/diag.cpp`, `main/main.cpp`.
+
+### A6. SPS30: čišćenje, status i test dekodiranja 🔧
+
+- **Zašto:** kod Kowalskog je jedno daljinsko čišćenje vratilo PM2.5 sa hiljada na oko
+  3,5 µg/m³. C++ verzija to još ne može.
+- **Komanda:** `{"op":"sps30_clean","token":…,"request_id":…}`.
+  - Traži token, ne sme biti retained i može da radi samo jedna u isto vreme.
+  - Komanda 0x5607 se šalje jednom, bez ponavljanja.
+  - SPS30 PM se ne koristi 40 s, kao u Python verziji: oko 10 s čišćenja plus smirivanje.
+  - Odgovor ide na MQTT: `accepted`, zatim `done` ili `failed`, sa statusom pre i posle.
+- **Važno:** I2C pristup mora ostati u tasku `sampler`. Komanda se prosleđuje sampleru kroz
+  red, a glavna petlja nikad ne komunicira direktno sa senzorom.
+- **Boot diag:** SPS30 serijski broj, verzija firmware-a senzora, status registar (ventilator,
+  laser) i interval automatskog čišćenja. Interval se samo čita, nikad ne menja.
+- **Test:**
+  1. Izdvojiti dekodiranje okvira u `main/logic/` (CRC + float).
+  2. Napraviti Unity test na poznatim okvirima: fixture `sps30_distinct_channels.json` iz
+     `c3_mini/tests/fixtures` (samo čitanje, ne menjati) i okvir snimljen sa Kowalskog.
+- **Ne raditi:** nema RESET-a pri boot-u, nema automatskog čišćenja iz firmware-a i nema
+  izmene intervala.
+- **Fajlovi:** `main/sensors/sps30.*`, `main/sampler.*`, `main/commands.*`, `main/diag.cpp`,
+  `main/logic/`, `test/main/`.
+
+### A7. Prava ploča sa SPS30 + BME280 🧭
+
+- **Zašto:** drajveri su provereni samo čitanjem koda. Ovo je jedini način da se potvrde na
+  pravom senzoru.
+- **Kako:** C++ ploča radi pored jednog Python uređaja na istom mestu, bar 24 h. Uporedi
+  minute u bazi (PM2.5, PM10, T, RH, P).
+- **Očekivane razlike:**
+  - C++ `ts` je početak minuta;
+  - C++ zaokružuje na 2 decimale;
+  - C++ minut ima oko 20 uzoraka, a Python 10.
+- **Gotovo kad:** vrednosti se slažu u okviru razlike između dva senzora, a C++ minut nema
+  rupa.
+
+### A8. Jedinica pritiska za SC
+
+- **Zašto:** obe verzije šalju hPa, a nije potvrđeno šta SC očekuje za BME280.
+- **Kako:** proveriti izvorni kod airrohr firmware-a, SC API dokumentaciju ili kako se
+  postojeći senzor prikazuje na SC mapi. Zatim postaviti `pressure_unit`.
+
+### A9. Postupak prelaska i povratka 🔧
+
+- **Prelazak** (po uređaju, uz fizički pristup):
+  1. Pun bekap MicroPython fajlova.
+  2. Provera UID-a.
+  3. Config u `config/device/`, uz dodat `manifest_url`.
+  4. `erase-flash` i upis.
+  5. Provera kao u A1.
+- **Povratak na MicroPython**, ako C++ ne radi na tom uređaju:
+  1. `erase-flash`.
+  2. MicroPython `.bin`. Za Rico postoji `deploy/rico-2026-11-06/`.
+  3. Upload fajlova iz bekapa.
+- **Kako:** napisati `tools/migrate_from_micropython.ps1`. Bez parametra samo prikazuje plan;
+  sa `-Apply` radi. Opisati u README-u.
+- **Gotovo kad:** isprobano na lab ploči u oba smera.
+
+### A10. Commit 🧭🔒
+
+- `pengy_c/` danas nije u Git-u.
+- Predlog: posebna grana, npr. `pengy-c`. Push samo uz tvoje odobrenje, jer je repozitorijum
+  javan.
+- Proveriti da `config/device/` i build folderi nisu dodati.
+
+### B1. Odgovor na odbijene komande 🔧
+
+- Danas se pogrešan token, nepoznat `op` ili neispravan JSON vide samo u serijskom logu.
+- Predlog: `<base>/<uid>/cmd_status` sa `{op, request_id, status:"rejected", reason}`. Token
+  se nikad ne vraća.
+
+### B2. ESP32 devkit
+
+- Upis na klasični devkit (4 MB, bez PSRAM-a). Posmatrati `heap_min_free` i
+  `heap_internal_largest` dok TLS radi.
+
+### B3. X-Pin za meteo
+
+- C++ i Python šalju meteo uvek kao X-Pin 11 (BME280). Ako se koriste BMP280 ili SEN55,
+  proveriti koji X-Pin SC očekuje.
+
+### B4. SEN55 i SDS011 na hardveru
+
+- Samo ako će se koristiti na S3 ili ESP32 devkitu. Drajveri postoje, ali nisu probani.
+
+### B5. Restart „30 min bez potvrde“
+
+- Ako HiveMQ ne radi duže vreme, uređaji se restartuju na 30 min. To je bezopasno, ali
+  pravi šum u dijagnostici.
+- Ne menjati bez stvarnog problema, samo posmatrati.
+
+### C1. Alat za slanje OTA komande 🔧
+
+- `tools/ota_send.py`. Bez `--send` samo prikazuje plan.
+- Sa `--send`:
+  1. preuzme javni manifest i proveri da su verzija, veličina i SHA-256 isti kao u lokalnom
+     `releases/`;
+  2. pošalje komandu bez retain-a;
+  3. prati `ota_status` do `confirmed`, `failed` ili isteka vremena.
+- Token se nikad ne ispisuje. Isti princip kao `c3_mini/tools/kowalski_capture.py`.
+
+### C2. Server i baza 🧭
+
+- Proveriti da ESP32-C3 server prihvata i čuva:
+  - topic-e `status` (retained `online`/`offline`) i `ota_status`;
+  - `diag` sa `kind: "ping"` i poljem `reset_reason`;
+  - `agg` sa poljem `count`.
+- Prilagoditi upite novom značenju `minute.ts` (početak minuta).
+
+### C3. Objavljivanje izdanja 🧭
+
+- Kad se odluči A3: skripta ili tačan ručni postupak (commit `.bin` i manifesta, provera
+  javnog URL-a), kao u `c3_mini/tools/publish_*_ota.py`.
+
+### D1. Tajne i `config.json` 🔒
+
+- Pravi config sa lozinkama je praćen u `c3_mini`, a repozitorijum je javan. Tajne su nađene
+  u istoriji 2026-10-16.
+- **Rotirati:** HiveMQ lozinku, OTA token, a po mogućstvu i Wi-Fi lozinku. Zatim upisati nove
+  vrednosti na uređaje.
+- **Izbaciti iz praćenja:** `git rm --cached c3_mini/config.json` i dodati ga u `.gitignore`.
+  To je izmena u `c3_mini`, pa samo uz tvoje odobrenje i dogovor sa Codex tokom rada.
+- Prepisivanje Git istorije nije obavezno: rotacija je ono što štiti.
+
+### D2. Python zakrpe, samo ako prelazak kasni 🧭
+
+- Ukloniti `/config` sa porta 8080.
+- `reboot` da traži token, uz odbijanje retained komandi (`.04` to već radi za OTA).
+- Prema `AGENTS.md`: nova `FIRMWARE_VERSION`, manifest i postojeći OTA ili USB postupak.
+
+### D3. Codex dokumenti
+
+Codex dokumente ne menjam. Neusklađenosti sa kodom (spisak je u
+`c3_mini/docs/TEHNICKA_DOKUMENTACIJA.md`, odeljak 21) treba javiti Codex-u ili ih ispraviti
+uz tvoje odobrenje:
+- `PENGY_CONTEXT.md` ne pominje `ota_recovery` u `boot.py`, `sps30_diag` ni `sps30_raw`;
+- `RICO_SPS30_DIAGNOSTICS_2026-11-12.md` kaže da nema čišćenja, a kod ima `clean`;
+- dokumenti kažu da grana `codex/ota-stability` nije poslata, a na `origin`-u postoji.
+
+### D4. Link u `AGENTS.md` 🧭
+
+- Jedan red sa linkom ka `docs/TEHNICKA_DOKUMENTACIJA.md`, da ga Codex i ljudi lakše nađu.
+
+---
+
+## Dnevnik
+
+| Datum | Stavka | Šta je urađeno ili provereno | Rezultat |
+| --- | --- | --- | --- |
+| 2026-11-26 | — | Lista napravljena | — |
+| 2026-11-26 | — | C++ komentari prevedeni na engleski, zagrade na svim telima `if`/`for`/`while`; build obe ploče i 27/27 testova | OK |

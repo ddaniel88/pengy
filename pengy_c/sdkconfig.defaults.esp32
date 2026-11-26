@@ -1,0 +1,4 @@
+# Classic ESP32 devkit (WROOM-32): 4 MB flash, no PSRAM.
+# If your devkit has a different flash size, change it here and in the partition table.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_4mb.csv"

@@ -1,0 +1,204 @@
+# Pengy C++ (ESP-IDF)
+
+C++ verzija Pengy firmware-a za **ESP32-S3 N16R8** i **klasični ESP32 devkit**.
+Nastala 2026-11-26 na osnovu analize u
+[`../c3_mini/docs/CLAUDE_ANALIZA_I_PREDLOG_REFAKTORA.md`](../c3_mini/docs/CLAUDE_ANALIZA_I_PREDLOG_REFAKTORA.md).
+MicroPython projekat u `../c3_mini` nije menjan.
+
+> **Status:** kompajlira se za obe ploče (ESP-IDF 5.5.6), testovi logike prolaze u
+> QEMU emulatoru, start bez konfiguracije proveren u QEMU-u. **Nije još pokrenuto na
+> pravoj ploči**: Wi-Fi, TLS ka HiveMQ-u, senzori, Sensor.Community i OTA tek treba
+> proveriti na lab ploči pre bilo kog terenskog uređaja.
+
+Detaljna dokumentacija:
+- [docs/TEHNICKA_DOKUMENTACIJA.md](docs/TEHNICKA_DOKUMENTACIJA.md) (srpski)
+- [docs/TECHNICAL_DOCUMENTATION.md](docs/TECHNICAL_DOCUMENTATION.md) (English)
+- [docs/IZVESTAJ_2026-11-26.md](docs/IZVESTAJ_2026-11-26.md): šta je urađeno i kako
+- [docs/POREDJENJE_PYTHON_I_CPP.md](docs/POREDJENJE_PYTHON_I_CPP.md): MicroPython i C++ verzija, ispravljeni problemi
+- [docs/LISTA_ZADATAKA.md](docs/LISTA_ZADATAKA.md): šta treba uraditi (lista za štikliranje)
+
+## Šta radi
+
+| Deo | Ponašanje |
+| --- | --- |
+| Merenje | Task `sampler` na svake 3 s čita po jedan uzorak sa svakog senzora (bez dugih pauza). Na granici minuta po satu (12:34:00) računa trimovani prosek. |
+| PM pravilo | Ako je u minutu makar jedna PM vrednost van 0..1000 ili nije broj, cela PM grupa tog minuta se izostavlja (MQTT, agregat, SC). Meteo ostaje. Isto kao MicroPython. |
+| MQTT | Jedan broker (`mqtt_primary`, HiveMQ, TLS **sa proverom sertifikata**). Keepalive, `status` = online/offline (retained, LWT). Bez buffera: ako nema veze, poruka se odbacuje. |
+| Agregat | Prosek minuta u prozoru od 10 min poravnatom po satu (:00, :10, ...). |
+| Sensor.Community | Poseban task, prosek minuta na 145 s, jedan pokušaj (PM X-Pin 1, meteo X-Pin 11). |
+| OTA | Cela slika firmware-a, A/B particije. Nova verzija se potvrđuje tek kad broker primi njenu boot poruku; inače bootloader vraća staru. |
+| Oporavak | Task watchdog 60 s (sa core dump-om). Nema potvrđene MQTT poruke 30 min → restart. |
+| Dijagnostika | Boot: tačan razlog reseta (`brownout` ≠ `power_on`), sažetak pada iz core dump-a. Periodično: memorija, RSSI, brojači, stanje senzora. |
+| LED | WS2812 na ploči (S3: GPIO 48). Boje i noćno prigušenje kao ranije. Devkit nema RGB LED (pin -1). |
+
+### Razlike u odnosu na MicroPython verziju
+
+- `mqtt_secondary` (test.mosquitto.org) se ignoriše.
+- Nema lokalnog HTTP servera (port 8080) ni setup AP-a; config se upisuje preko USB-a.
+- `minute.ts` je početak minuta (poravnato), `agg.ts` je kraj prozora; `agg` ima novo polje `count`.
+- Nazivi polja su isti za sve senzore: `pm1, pm2_5, pm4, pm10, temperature, humidity, pressure, voc_index, nox_index`.
+  Za SPS30 + BME280 to je isto kao do sada; SEN55 (`pm1_0`, `pm4_0`) i SDS011 (`pm25`) sada šalju kanonske nazive.
+- Vrednosti su zaokružene na 2 decimale.
+- `reboot` traži token; `ping` odgovara `diag` porukom (`kind: "ping"`).
+- SEN55 meri neprekidno (bez Stop/Start svakog minuta) i ne vraća staro merenje kao novo.
+- SDS011 radi 30 s u svakom minutu (prvih 15 s zagrevanje), ostalo spava (`device.sds011_duty`).
+- Nema SPS30 istraživačkih alata (`sps30_diag` observe/clean, raw capture).
+
+## Struktura
+
+```
+pengy_c/
+  CMakeLists.txt            verzija firmware-a (PROJECT_VER)
+  sdkconfig.defaults*       podešavanja; *.esp32s3 / *.esp32 po ploči
+  partitions_16mb.csv       S3 N16R8: ota_0/ota_1 po 4 MB, coredump, storage
+  partitions_4mb.csv        ESP32 devkit: ota_0/ota_1 po 1.8 MB, coredump, storage
+  config/
+    config.example.json     primer
+    device/config.json      config uređaja koji se flešuje (NIJE u Git-u)
+  main/
+    main.cpp                glavna petlja: slanje, SC prozor, komande, zdravlje, LED
+    sampler.*               task za merenje
+    mqtt_link.*             MQTT veza
+    ota_update.*            OTA i probni boot
+    sensor_community.*      SC task
+    diag.*  commands.*  payloads.*  led.*  wifi_link.*  clock.*  board.*  app_config.*
+    sensors/                SPS30, SEN55, BME280, SDS011, I2C
+    logic/                  čista logika bez ESP-IDF-a (PM pravilo, proseci, verzije, AQI)
+  docs/                     tehnička dokumentacija (sr/en) i izveštaj o radu
+  test/                     Unity testovi logike (QEMU ili ploča)
+  tools/
+    build.ps1               build / flash / monitor
+    make_release.py         pravi OTA manifest od .bin fajla
+    run_tests_qemu.ps1      testovi u emulatoru
+```
+
+## Build
+
+Potreban je ESP-IDF 5.5 (instaliran u `C:\esp\v5.5.6`, aktivacija
+`C:\Espressif\tools\Microsoft.v5.5.6.PowerShell_profile.ps1`).
+
+```powershell
+cd D:\Daniel\mikrokontroleri\pengy\pengy_c
+.\tools\build.ps1 -Target esp32s3      # S3 N16R8
+.\tools\build.ps1 -Target esp32        # ESP32 devkit
+```
+
+Svaka ploča ima svoj build folder (`build-esp32s3`, `build-esp32`).
+
+## Konfiguracija
+
+Isti format kao `config.json` MicroPython verzije; postojeći config može da se
+preuzme sa uređaja i koristi. Nova ili promenjena polja:
+
+| Ključ | Podrazumevano | Značenje |
+| --- | --- | --- |
+| `ota.manifest_url` | — | URL manifesta; `{chip}` se zamenjuje sa `esp32s3`/`esp32`. Bez njega OTA je odbijen. |
+| `mqtt_primary.keepalive_s` | 60 | MQTT keepalive |
+| `mqtt_primary.retain` | false | retain za minute/agg (preporuka: false) |
+| `sampling.sample_interval_s` | 3 | razmak uzoraka; `samples_per_min` se više ne koristi |
+| `sampling.min_samples_per_minute` | 3 | minut sa manje uzoraka se ne šalje |
+| `recovery.no_publish_reboot_min` | 30 | restart ako broker toliko dugo ništa ne potvrdi |
+| `external.sensor_community.pressure_unit` | `"hPa"` | `"Pa"` ako se potvrdi da SC očekuje paskale (otvoreno pitanje) |
+| `device.i2c_sda`, `i2c_scl`, `led_pin` | iz profila | pregaze profil ploče |
+| `device.sds011_duty` | true | SDS011 radi 30 s u minuti |
+
+Ignoriše se: `mqtt_secondary`, `ota.channel/latest_manifest_url/beta_manifest_url`,
+`watchdog`, `security.admin_pin`, `security.require_secure_ota`, `sampling.samples_per_min`,
+`recovery.safe_mode_after_wdt_s`, `recovery.flush_*`, `external.pengy_api`.
+
+## Prvi upis na ploču (USB)
+
+Ovo **briše MicroPython i sve fajlove** sa ploče. Prvo na lab ploči.
+
+1. Bekap postojećeg stanja (kao do sada), najmanje config:
+   ```powershell
+   python -m mpremote connect COMx cp :config.json config\device\config.json
+   ```
+2. U `config/device/config.json` dodaj `ota.manifest_url`, proveri `device.board`
+   (`esp32s3_n16r8` ili `esp32d`) i `device.sensors`.
+3. Upis:
+   ```powershell
+   .\tools\build.ps1 -Target esp32s3
+   . C:\Espressif\tools\Microsoft.v5.5.6.PowerShell_profile.ps1
+   idf.py -B build-esp32s3 -p COMx erase-flash
+   .\tools\build.ps1 -Target esp32s3 -Port COMx -Flash -Monitor
+   ```
+4. Proveri u logu: `reset reason`, `uid=...`, `wifi: connected`, `mqtt: connected`,
+   a na brokeru `status=online`, boot `diag`, pa posle ~2 min prvi `minute`.
+
+Kasnije samo aplikacija (config ostaje): `-AppOnly`.
+Kada se `config/device/config.json` doda ili ukloni, `build.ps1` sam ponovo konfiguriše
+projekat (sa direktnim `idf.py` treba ručno `idf.py reconfigure`).
+
+## OTA izdanje
+
+1. Povećaj `PROJECT_VER` u `CMakeLists.txt` (npr. `2026-11-27_01`).
+2. Build za ploču, pa:
+   ```powershell
+   python tools\make_release.py build-esp32s3 --base-url https://raw.githubusercontent.com/KORISNIK/REPO/GRANA/pengy_c/releases
+   ```
+   Skripta čita verziju i čip **iz same slike** i pravi `releases/esp32s3/manifest.json`
+   i `.bin`. Root `.gitignore` ignoriše `*.bin`, zato `git add -f releases/...`.
+3. Objavi (push), pa pošalji komandu (**bez retain-a**) na `<base_topic>/<uid>/cmd/ota`:
+   ```json
+   {"op": "ota", "token": "<security.ota_token>", "request_id": "ota-2026-11-27-01"}
+   ```
+4. Prati `<base_topic>/<uid>/ota_status`:
+   `accepted` → `downloading` → `rebooting` → posle boota `confirmed`.
+   Moguće i: `up_to_date`, `rejected` (busy / trial_pending / no_manifest_url), `failed` + razlog
+   (`manifest_*`, `image_version_mismatch`, `size_mismatch`, `sha256_mismatch`, ...).
+
+Provere pre aktivacije: tip uređaja, čip, format verzije, verzija novija od trenutne,
+HTTPS, verzija upisana u samoj slici = verzija iz manifesta, tačna veličina, SHA-256.
+
+**Test povratka na lab ploči (obavezno pre terena):** izdaj verziju koja namerno ne
+šalje boot diag (npr. pogrešan `mqtt_primary.host` nije dobar test jer je config isti —
+bolje privremeno zakomentarisati `send_boot_diag`), pošalji OTA i proveri da se posle
+~10 min ploča vrati na prethodnu verziju (`ota_state` u boot diag-u).
+
+## MQTT
+
+| Topic | Smer | Sadržaj |
+| --- | --- | --- |
+| `<base>/<uid>/minute` | izlaz | `{"device","ts","data":{...}}` |
+| `<base>/<uid>/agg` | izlaz | `{"device","ts","minutes","count","data":{...}}` |
+| `<base>/<uid>/diag` | izlaz | `kind`: `boot`, `periodic`, `ping` |
+| `<base>/<uid>/ota_status` | izlaz | `status`, `request_id`, `detail`, `fw` |
+| `<base>/<uid>/status` | izlaz | `online` / `offline` (retained, LWT) |
+| `<base>/<uid>/cmd/...` | ulaz | `{"op":"ota"|"reboot"|"ping", "token", "request_id"}` |
+
+Boot `diag` ima i `reset_cause` sa istim brojevima kao MicroPython (1 uključenje/brownout,
+3 watchdog, 5 softver/pad), da stari upiti nad bazom rade; precizan razlog je u `reset_reason`.
+
+## Testovi
+
+```powershell
+.\tools\run_tests_qemu.ps1
+```
+
+Gradi `test/` i pokreće ga u QEMU emulatoru ESP32 (bez ploče). QEMU se instalira jednom:
+`python $env:IDF_PATH\tools\idf_tools.py install qemu-xtensa`. Ista test aplikacija može
+i na ploču: `cd test; idf.py -p COMx flash monitor`.
+
+## Dnevnik provera
+
+| Datum | Šta je provereno | Rezultat |
+| --- | --- | --- |
+| 2026-11-26 | Build `esp32s3` (16 MB) i `esp32` (4 MB), ESP-IDF 5.5.6 | Prolazi bez upozorenja; app 1 075 024 B / 1 055 792 B (1,03 / 1,01 MiB), slotovi 4 MiB / 1,81 MiB |
+| 2026-11-26 | `sdkconfig` posle build-a | Rollback, core dump ELF, task WDT panic 60 s, octal PSRAM (S3), prave particije |
+| 2026-11-26 | Unity testovi u QEMU emulatoru ESP32 (`tools/run_tests_qemu.ps1`) | **27/27 prolazi**: PM pravilo, trim, proseci, verzije, AQI, config u starom MicroPython formatu, komande/token, tačan JSON `minute`/`agg` |
+| 2026-11-26 | Pravi firmware u QEMU-u bez configa | Uredan start, `CONFIG ERROR` režim bez pada |
+| 2026-11-26 | Pravi firmware u QEMU-u sa primer configom | SPIFFS image ulazi u flash (`storage.bin`); dalji tok nije ocenjiv jer je računar tada bio preopterećen, a QEMU ionako ne emulira Wi-Fi |
+| 2026-11-26 | `tools/make_release.py` na S3 build-u | Čip i verzija pročitani iz slike, manifest ispravan |
+| 2026-11-26 | Komentari prevedeni na engleski, zagrade na svim `if`/`for`/`while` telima | Kod se token po token poklapa sa prethodnim, osim dodatih zagrada (mehanička provera); promenjena samo jedna log poruka. Ponovni build obe ploče bez upozorenja, iste veličine slika; 27/27 testova u QEMU-u |
+| — | Rad na pravoj ploči (Wi-Fi, TLS, senzori, SC, OTA, rollback) | **Nije provereno** |
+
+Ovaj fajl je mesto za dalje beleške o C++ verziji; `../c3_mini` se ne menja.
+
+## Poznata ograničenja i otvorena pitanja
+
+- Nije provereno na hardveru (videti status gore).
+- Jedinica pritiska za SC (hPa kao do sada ili Pa) nije potvrđena.
+- Config se menja samo preko USB-a (kao i do sada); nema daljinske izmene.
+- Ako uređaj nema ispravan config, LED brzo trepće crveno i ništa se ne šalje.
+- `retain: true` iz starih configa i dalje važi za `minute`/`agg` dok se ne promeni.
