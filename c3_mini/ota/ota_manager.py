@@ -7,10 +7,51 @@ import machine
 
 import urequests
 import uhashlib
+import ota_recovery
 
 from ota import ota_state
 
 MANIFEST_FILE = "ota_manifest.json"
+_feed = None
+HTTP_TIMEOUT = 15
+
+
+def _progress():
+    if _feed:
+        _feed()
+
+
+def _validate_manifest(manifest):
+    if not isinstance(manifest, dict) or manifest.get("device_type") != "pengy-wifi":
+        raise ValueError("Wrong OTA device type")
+    version = manifest.get("firmware_version", "")
+    if (not isinstance(version, str) or len(version) != 13 or version[10] != "_"
+            or not version[:10].replace("-", "").isdigit() or not version[11:].isdigit()):
+        raise ValueError("Invalid OTA version")
+    files = manifest.get("files")
+    if not isinstance(files, list) or not 1 <= len(files) <= 64:
+        raise ValueError("Invalid OTA file list")
+    paths = set()
+    protected = ("boot.py", "ota_recovery.py", "config.json", "ota_state.json",
+                 "ota_manifest.json", "ota_transaction.json", "sps30_command.json",
+                 "offline_buffer.jsonl")
+    total = 0
+    for entry in files:
+        path = entry.get("path")
+        digest = entry.get("sha256", "")
+        size = entry.get("size")
+        if (not ota_recovery.safe_path(path) or not path.endswith(".py")
+                or path in protected or path in paths
+                or type(size) is not int or size <= 0 or size > 250000
+                or not isinstance(digest, str) or len(digest) != 64
+                or any(ch not in "0123456789abcdef" for ch in digest)
+                or not str(_make_final_url(manifest, entry)).startswith(("https://", "http://"))):
+            raise ValueError("Invalid or protected OTA file")
+        total += size
+        paths.add(path)
+    if "main.py" not in paths or total != manifest.get("total_size"):
+        raise ValueError("OTA requires versioned main.py and exact total_size")
+    return total
 
 # Hardkodirani URL za sada – promeni ga kad budeš imao pravi server.
 # Po želji kasnije dodaj u config["ota"]["manifest_url"] pa čitaj odatle.
@@ -107,9 +148,11 @@ def _get_manifest_url(config=None):
 
 def _download_manifest_http(url):
     print("OTA: downloading manifest from", url)
+    resp = None
     try:
         gc.collect()
-        resp = urequests.get(url)
+        _progress()
+        resp = urequests.get(url, timeout=HTTP_TIMEOUT)
         if resp.status_code != 200:
             print("OTA: manifest HTTP status:", resp.status_code)
             try:
@@ -118,7 +161,19 @@ def _download_manifest_http(url):
                 pass
             return None
 
-        text = resp.text
+        chunks = []
+        length = 0
+        while True:
+            chunk = resp.raw.read(1024)
+            if not chunk:
+                break
+            length += len(chunk)
+            if length > 32768:
+                resp.close()
+                raise ValueError("OTA manifest too large")
+            chunks.append(chunk)
+            _progress()
+        text = b"".join(chunks).decode()
         try:
             resp.close()
         except:
@@ -143,6 +198,9 @@ def _download_manifest_http(url):
         print("OTA: manifest download failed:", exc)
         gc.collect()
         return None
+    finally:
+        if resp is not None:
+            resp.close()
 
 
 # ---------------------------------------------------------------------------
@@ -160,8 +218,8 @@ def _has_enough_space(total_size, safety_factor=2.0):
         return free_bytes > int(total_size * safety_factor)
     except Exception as exc:
         print("OTA: statvfs failed:", exc)
-        # bolje "optimistički" za sada
-        return True
+        # Missing space information must not permit activation.
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -214,23 +272,25 @@ def _download_file_http(file_entry):
 
     try:
         gc.collect()
-        resp = urequests.get(url)
+        _progress()
+        resp = urequests.get(url, timeout=HTTP_TIMEOUT)
     except Exception as exc:
         print("OTA: HTTP error while downloading", path, ":", exc)
         gc.collect()
         return False
 
-    # Kreiraj dir ako treba (u praksi već postoji)
-    if dir_name != "." and dir_name not in os.listdir():
-        try:
-            os.mkdir(dir_name)
-        except Exception as exc:
-            print("OTA: cannot create dir", dir_name, ":", exc)
-            try:
-                resp.close()
-            except:
-                pass
-            return False
+    if resp.status_code != 200:
+        resp.close()
+        return False
+    try:
+        parent = ""
+        for part in path.split("/")[:-1]:
+            parent = (parent + "/" if parent else "") + part
+            if not _exists(parent):
+                os.mkdir(parent)
+    except Exception:
+        resp.close()
+        return False
 
     h = uhashlib.sha256()
     written = 0
@@ -243,8 +303,11 @@ def _download_file_http(file_entry):
                 if not chunk:
                     break
                 written += len(chunk)
+                if written > size:
+                    raise ValueError("OTA file exceeds declared size")
                 h.update(chunk)
                 f.write(chunk)
+                _progress()
         try:
             resp.close()
         except:
@@ -369,11 +432,18 @@ def _total_size_from_manifest(manifest):
 
 
 def _do_update_with_manifest(manifest):
+    try:
+        total_size = _validate_manifest(manifest)
+    except Exception as exc:
+        print("OTA: manifest rejected:", exc)
+        return False
+    if ota_recovery.pending():
+        print("OTA: previous transaction not confirmed")
+        return False
     state = ota_state.load_state()
 
     device_type = manifest.get("device_type")
     firmware_version = manifest.get("firmware_version")
-    total_size = _total_size_from_manifest(manifest)
 
     current_version = state.get("current_version", "unknown")
     if firmware_version is None:
@@ -401,8 +471,10 @@ def _do_update_with_manifest(manifest):
 
     ota_state.begin_activate()
 
-    ok = _activate_all_files(manifest)
-    if not ok:
+    try:
+        ota_recovery.activate(manifest, _progress)
+    except Exception as exc:
+        print("OTA: activation rolled back or requires boot recovery:", exc)
         ota_state.set_error("activate_failed")
         return False
 
@@ -417,20 +489,23 @@ def _do_update_with_manifest(manifest):
 # ---------------------------------------------------------------------------
 # Javni API
 
-def start_update(config=None):
+def start_update(config=None, feed=None):
     """
     Glavni OTA ulaz:
       - skini manifest sa HTTP-a
       - uradi sve faze (download, activate, reset)
     """
-    url = _get_manifest_url(config)
-    manifest = _download_manifest_http(url)
-    if not manifest:
-        print("OTA: no manifest, abort.")
-        ota_state.set_error("no_manifest")
-        return False
-
-    return _do_update_with_manifest(manifest)
+    global _feed
+    _feed = feed
+    try:
+        url = _get_manifest_url(config)
+        manifest = _download_manifest_http(url)
+        if not manifest:
+            ota_state.set_error("no_manifest")
+            return False
+        return _do_update_with_manifest(manifest)
+    finally:
+        _feed = None
 
 
 def start_update_from_manifest():

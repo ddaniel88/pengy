@@ -1,5 +1,9 @@
 # boot.py
 import os
+import ota_recovery
+
+# Recover before importing any application or OTA manager modules.
+ota_recovery.boot_check()
 
 UPDATE_MAP = {
     #"update_main.py": "main.py",
