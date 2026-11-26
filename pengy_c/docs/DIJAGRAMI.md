@@ -4,6 +4,7 @@ Dijagrami su pisani u [Mermaid](https://mermaid.js.org) formatu. GitHub ih sam i
 VS Code traži dodatak (npr. „Markdown Preview Mermaid Support“). Opisuju kod verzije
 `2026-11-26_01`; detalji su u [TEHNICKA_DOKUMENTACIJA.md](TEHNICKA_DOKUMENTACIJA.md).
 Dijagrami MicroPython verzije: [`../../c3_mini/docs/DIJAGRAMI.md`](../../c3_mini/docs/DIJAGRAMI.md).
+English version: [DIAGRAMS.md](DIAGRAMS.md).
 
 ## Sadržaj
 

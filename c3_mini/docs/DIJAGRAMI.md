@@ -3,6 +3,7 @@
 Dijagrami su pisani u [Mermaid](https://mermaid.js.org) formatu. GitHub ih sam iscrtava, a
 VS Code traži dodatak (npr. „Markdown Preview Mermaid Support“). Opisuju `develop` verziju
 `2026-11-13_01`; detalji su u [TEHNICKA_DOKUMENTACIJA.md](TEHNICKA_DOKUMENTACIJA.md).
+English version: [DIAGRAMS.md](DIAGRAMS.md).
 
 Sistem u celini, particije C++ verzije i poređenje dve verzije nalaze se u
 [`../../pengy_c/docs/DIJAGRAMI.md`](../../pengy_c/docs/DIJAGRAMI.md).
