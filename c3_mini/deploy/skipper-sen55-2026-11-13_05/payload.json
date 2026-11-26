@@ -1,0 +1,209 @@
+{
+  "version": "2026-11-13_05",
+  "physical_uid": "188b0e0408e8",
+  "device_uid": "pengy-wifi-skipper-08e8",
+  "firmware_profile": "c3-sen55-mpy-v1",
+  "compiler": "MicroPython 1.26.1",
+  "files": [
+    {
+      "path": "aqi_utils.mpy",
+      "size": 313,
+      "sha256": "3a41baa15e59e3522359e89fbd10cc7e32c5f0282e26399c19f1381145941c78"
+    },
+    {
+      "path": "boards/__init__.mpy",
+      "size": 33,
+      "sha256": "a3755ab91913ebc641965cecf3a67c628dc3e7958d9c212c9ebc514c624ec1c2"
+    },
+    {
+      "path": "boards/board_config_c3_lolin.mpy",
+      "size": 225,
+      "sha256": "054ed758129de7048955969f27e71452fe31701a0c834bd48f5a5db5c9cba4e2"
+    },
+    {
+      "path": "boards/board_config_esp32d.mpy",
+      "size": 136,
+      "sha256": "e2ec73d2b76385fc43421acbb8dc8a240bc8307b1251ffc80be59a4b201b9734"
+    },
+    {
+      "path": "boards/board_config_esp32s3_n16r8.mpy",
+      "size": 151,
+      "sha256": "cc27514bdf3189391fcb9f34a5a3a3d0fa4f052793b2bf4d05f62a2944b540fd"
+    },
+    {
+      "path": "boards/selector.mpy",
+      "size": 331,
+      "sha256": "510cb2357cacbfaf97932d44ef349233e8ee2a43376b98f69dcc70d703473467"
+    },
+    {
+      "path": "boot.py",
+      "size": 1194,
+      "sha256": "9a396fe0ffae5962af1034f97627a2123c11bd777d4e8fd4e867a3c6f282ba3d"
+    },
+    {
+      "path": "led_status.mpy",
+      "size": 2456,
+      "sha256": "3e1167832998f7ede635893370d6df8b36cd0ffa5a024d48e717fe476677d334"
+    },
+    {
+      "path": "skipper_app.mpy",
+      "size": 17110,
+      "sha256": "39827260ab224b7e7ea1de37c2d7ab5da92329d3ec412f5cec733168f8e7b053"
+    },
+    {
+      "path": "maintenance_handler.mpy",
+      "size": 3210,
+      "sha256": "d9e9bf6fe570802ba9cbc03b3b73b327489810c64f0a9f0fdadeccca6ed3b848"
+    },
+    {
+      "path": "net/__init__.mpy",
+      "size": 30,
+      "sha256": "8202dc06f168bf99516a5724e87c5c49706a0a16dbf73a6b7874ce1e8f26f272"
+    },
+    {
+      "path": "net/mqtt_client.mpy",
+      "size": 3270,
+      "sha256": "f46f62fa1a2e31a8a43bf9bf7b45f43c4da2b689d30ce3bb4a526fc8f1959181"
+    },
+    {
+      "path": "offline_buffer.mpy",
+      "size": 1595,
+      "sha256": "127e903d02264ff046fbe5f0ecdf8efd746f849d255e27f88a4b10edc6ac2efa"
+    },
+    {
+      "path": "ota/__init__.mpy",
+      "size": 30,
+      "sha256": "2ba694177b0e249a8b715215668325d51eff2da906c62c59c08a92a3756d8709"
+    },
+    {
+      "path": "ota/ota_manager.mpy",
+      "size": 7245,
+      "sha256": "816b811cef375e70b50c61218baf9ec653bcd0eff56d87e181391b30e19036fe"
+    },
+    {
+      "path": "ota/ota_state.mpy",
+      "size": 1312,
+      "sha256": "0764fce029505da98e3e397f610fc7992df02c939dec9ba01db4b9bad640f6b6"
+    },
+    {
+      "path": "ota_recovery.mpy",
+      "size": 2008,
+      "sha256": "76c801659e9800fa04229a0cc05e78e1fe13109589b57b27a2b1ab57b29a7bd3"
+    },
+    {
+      "path": "pengy_diag.mpy",
+      "size": 1880,
+      "sha256": "140d3b62b9861a123d1e8db35d6fa85244c00f203c72829b89df0ccd66a61dcf"
+    },
+    {
+      "path": "sensors/__init__.mpy",
+      "size": 34,
+      "sha256": "6587d5e7b7dcd71510e3b5fc70548cfe668f5a1f70bd4fc4e328ca4470a392fe"
+    },
+    {
+      "path": "sensors/base.mpy",
+      "size": 213,
+      "sha256": "5352fbb4a97c596e97c6cdf0074dbb04b094c4b823e34e4dcf07645b42493bad"
+    },
+    {
+      "path": "sensors/bme280.mpy",
+      "size": 2005,
+      "sha256": "7c5992c597e86528a4d56671350a186a3d536f9f0c8efa59f33759486820157a"
+    },
+    {
+      "path": "sensors/factory.mpy",
+      "size": 2008,
+      "sha256": "2a1dcc3cc07adc6180a6f775b5c9c8a023cdd4214fb3c7e60f75e2b8f6012be6"
+    },
+    {
+      "path": "sensors/manager.mpy",
+      "size": 567,
+      "sha256": "931f10cec44b594bce9fc169e2709c773e67295ff84d797db867099f932ac7d1"
+    },
+    {
+      "path": "sensors/pm_validation.mpy",
+      "size": 703,
+      "sha256": "8e0e824f4ede951c742e2f28ab114556b1307027cf04d4f6d71bac514053b668"
+    },
+    {
+      "path": "sensors/sds011.mpy",
+      "size": 2691,
+      "sha256": "b686930572f565e8774f42b7cfae996ead21d8375bcf4108e0e3ebf8eb7db7d6"
+    },
+    {
+      "path": "sensors/sen55.mpy",
+      "size": 1743,
+      "sha256": "27ffe89fd88fdc00dbb18f63f2e53ff31920147e9eab4fd96c1d744fc07a6dab"
+    },
+    {
+      "path": "sensors/sps30.mpy",
+      "size": 3219,
+      "sha256": "f16bd288378039a7d590b5a582c2ff37a744480527c3d6677d66351262f108a3"
+    },
+    {
+      "path": "sensors/sps30_capture.mpy",
+      "size": 3274,
+      "sha256": "0898b2c1f3d36876af23e09b7bc196a677fd7fb235cc14ad24573e3af1cbade0"
+    },
+    {
+      "path": "sensors/sps30_diag.mpy",
+      "size": 1234,
+      "sha256": "af821a12094ae62db1d0706bbf9dc11a0581cec31d02bffbd51a94adb3984fb2"
+    },
+    {
+      "path": "sensors/sps30_probe.mpy",
+      "size": 3380,
+      "sha256": "ebd10ff1918765fdf5a1d6f55d6a304d0241a23f3a67617a0902129046c7ac9c"
+    },
+    {
+      "path": "sensors/sps30_service.mpy",
+      "size": 1015,
+      "sha256": "d372f4bd443b7862a8004aadc272459642301aa7f9e99834c5729e2c0262e07a"
+    },
+    {
+      "path": "setup.mpy",
+      "size": 7222,
+      "sha256": "0a07073d9af06b25088f0a6b5b733afee813001edb04c59a06394191ff6e649c"
+    },
+    {
+      "path": "umqtt/__init__.mpy",
+      "size": 32,
+      "sha256": "f37d1fbddb013d4f3ea54e89d5b504578eab84bebb0d3fc0dafaa1d68c88da4d"
+    },
+    {
+      "path": "umqtt/simple.mpy",
+      "size": 2620,
+      "sha256": "abd4b8205e6f977b46949d1cd65b160dabe171da39e4602ee2ea581d3e90fcd5"
+    },
+    {
+      "path": "uploader/__init__.mpy",
+      "size": 35,
+      "sha256": "015f14a5f2da9d1e995ef0ed2d656ec3351136c8c368f8e771dd34fbb2bed6d7"
+    },
+    {
+      "path": "uploader/base.mpy",
+      "size": 215,
+      "sha256": "9cf97f8d517f5894b32cdc744931314d1b7121d4ab795206065defab508260f0"
+    },
+    {
+      "path": "uploader/external_manager.mpy",
+      "size": 628,
+      "sha256": "9f07249fdec9b310a428c10021a8a4b417725db4760f5b324d9cde762ea91dd9"
+    },
+    {
+      "path": "uploader/pengy_api.mpy",
+      "size": 750,
+      "sha256": "5c96244c7aeff349e2f6a11d8b31a1e646f59bdb1666f18ddb2eed23c5efeb72"
+    },
+    {
+      "path": "uploader/sensor_community.mpy",
+      "size": 3829,
+      "sha256": "904cec100a00a911e94deb933aae1b8e4efb931f86c18cbbd2ae69b25a465e09"
+    },
+    {
+      "path": "main.py",
+      "size": 114,
+      "sha256": "1eb07d0ba3f6904ed216247cfd1fe75b4548a021afce567383bc78f23137881d"
+    }
+  ]
+}
