@@ -4,6 +4,7 @@ Stanje: 2026-11-26. Opisan je **`develop` checkout**, `FIRMWARE_VERSION = "2026-
 (`main.py:35`). English version: [TECHNICAL_DOCUMENTATION.md](TECHNICAL_DOCUMENTATION.md).
 C++ verzija ima svoju dokumentaciju:
 [`../../pengy_c/docs/TEHNICKA_DOKUMENTACIJA.md`](../../pengy_c/docs/TEHNICKA_DOKUMENTACIJA.md).
+Dijagrami (Mermaid): [DIJAGRAMI.md](DIJAGRAMI.md).
 
 > **Kako čitati ovaj dokument.**
 > - Činjenice potiču iz čitanja koda, uz reference `fajl:linija`, i iz 109 host testova koji

@@ -4,6 +4,7 @@ Status as of 2026-11-26. This describes the **`develop` checkout**, `FIRMWARE_VE
 "2026-11-13_01"` (`main.py:35`). Srpska verzija: [TEHNICKA_DOKUMENTACIJA.md](TEHNICKA_DOKUMENTACIJA.md).
 The C++ port has its own documentation:
 [`../../pengy_c/docs/TECHNICAL_DOCUMENTATION.md`](../../pengy_c/docs/TECHNICAL_DOCUMENTATION.md).
+Diagrams (Mermaid, labels in Serbian): [DIJAGRAMI.md](DIJAGRAMI.md).
 
 > **How to read this document**
 > - Facts come from reading the code (with `file:line` references) and from the 109 host

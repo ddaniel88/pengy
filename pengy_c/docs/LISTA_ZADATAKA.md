@@ -26,7 +26,7 @@ Oznake:
 - [ ] **A7** 🧭 Ploča sa pravim SPS30 + BME280, paralelno sa Python uređajem
 - [ ] **A8** Potvrditi jedinicu pritiska za Sensor.Community (hPa ili Pa)
 - [ ] **A9** 🔧 Postupak prelaska terenskog uređaja i povratka na MicroPython
-- [ ] **A10** 🧭🔒 Commit `pengy_c` u posebnu granu
+- [x] **A10** 🧭🔒 Commit `pengy_c` (urađeno 2026-11-26, direktno na `develop`)
 
 ### B. Poboljšanja C++ verzije (nisu blokirajuća)
 
@@ -59,7 +59,6 @@ Oznake:
 | A1 | Da li smem da obrišem rezervnu S3 na COM12 (MicroPython `.04`) i upišem C++? |
 | A3, C3 | Gde se objavljuju OTA izdanja (`.bin` + manifest)? Npr. posebna grana javnog GitHub repozitorijuma ili GitHub Releases. |
 | A7 | Postoji li slobodan SPS30 + BME280, ili koji uređaj sme privremeno da posluži? |
-| A10 | Ime grane za commit i da li se radi push. |
 | C2 | Gde je izvorni kod ESP32-C3 servera i baze? |
 | D1 | Da li su tajne već rotirane posle nalaza od 2026-10-16? |
 | D2 | Da li se Python verzija uopšte dalje menja? |
@@ -191,7 +190,8 @@ Oznake:
 
 ### A10. Commit 🧭🔒
 
-- `pengy_c/` danas nije u Git-u.
+- **Urađeno 2026-11-26:** po tvojoj odluci isti repozitorijum, direktno na `develop`, uz push.
+  Commit-ovi `1531966` (`pengy_c`) i `23edc1e` (MicroPython dokumentacija u `c3_mini/docs`).
 - Predlog: posebna grana, npr. `pengy-c`. Push samo uz tvoje odobrenje, jer je repozitorijum
   javan.
 - Proveriti da `config/device/` i build folderi nisu dodati.
@@ -282,3 +282,4 @@ uz tvoje odobrenje:
 | --- | --- | --- | --- |
 | 2026-11-26 | — | Lista napravljena | — |
 | 2026-11-26 | — | C++ komentari prevedeni na engleski, zagrade na svim telima `if`/`for`/`while`; build obe ploče i 27/27 testova | OK |
+| 2026-11-26 | A10 | Commit i push na `develop` (`1531966`, `23edc1e`); bez `config.json` i lokalnih arhiva | OK |

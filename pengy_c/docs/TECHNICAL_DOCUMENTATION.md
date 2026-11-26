@@ -1,6 +1,7 @@
 # Pengy: Technical Documentation
 
 Status as of 2026-11-26, firmware `2026-11-26_01`. Srpska verzija: [TEHNICKA_DOKUMENTACIJA.md](TEHNICKA_DOKUMENTACIJA.md).
+Diagrams (Mermaid, labels in Serbian): [DIJAGRAMI.md](DIJAGRAMI.md).
 
 > **Status.** The C++ firmware (`pengy_c`) builds for both boards, and 27 tests pass in the
 > QEMU emulator. **It has not yet run on a real board.** Wi-Fi, TLS to HiveMQ, the sensors,

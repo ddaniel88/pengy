@@ -13,6 +13,7 @@ MicroPython projekat u `../c3_mini` nije menjan.
 Detaljna dokumentacija:
 - [docs/TEHNICKA_DOKUMENTACIJA.md](docs/TEHNICKA_DOKUMENTACIJA.md) (srpski)
 - [docs/TECHNICAL_DOCUMENTATION.md](docs/TECHNICAL_DOCUMENTATION.md) (English)
+- [docs/DIJAGRAMI.md](docs/DIJAGRAMI.md): dijagrami sistema, taskova, boot-a, OTA-a, rasporeda i particija
 - [docs/IZVESTAJ_2026-11-26.md](docs/IZVESTAJ_2026-11-26.md): šta je urađeno i kako
 - [docs/POREDJENJE_PYTHON_I_CPP.md](docs/POREDJENJE_PYTHON_I_CPP.md): MicroPython i C++ verzija, ispravljeni problemi
 - [docs/LISTA_ZADATAKA.md](docs/LISTA_ZADATAKA.md): šta treba uraditi (lista za štikliranje)

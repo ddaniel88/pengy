@@ -1,6 +1,7 @@
 # Pengy — tehnička dokumentacija
 
 Stanje: 2026-11-26, firmware `2026-11-26_01`. English version: [TECHNICAL_DOCUMENTATION.md](TECHNICAL_DOCUMENTATION.md).
+Dijagrami (Mermaid): [DIJAGRAMI.md](DIJAGRAMI.md).
 
 > **Važno o statusu.** C++ firmware (`pengy_c`) kompajlira se za obe ploče, a 27 testova
 > prolazi u QEMU emulatoru. **Još nije pokrenut na pravoj ploči.** Rad Wi-Fi-ja, TLS-a ka
