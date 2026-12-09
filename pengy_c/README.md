@@ -11,6 +11,7 @@ MicroPython projekat u `../c3_mini` nije menjan.
 > proveriti na lab ploči pre bilo kog terenskog uređaja.
 
 Detaljna dokumentacija:
+- [docs/UPUTSTVO_BUILD_I_UPIS.md](docs/UPUTSTVO_BUILD_I_UPIS.md): build i upis na ploču korak po korak, za početnike (pojmovi, svaki korak, greške). Za MicroPython: [../c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md](../c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md)
 - [docs/TEHNICKA_DOKUMENTACIJA.md](docs/TEHNICKA_DOKUMENTACIJA.md) (srpski)
 - [docs/TECHNICAL_DOCUMENTATION.md](docs/TECHNICAL_DOCUMENTATION.md) (English)
 - [docs/DIJAGRAMI.md](docs/DIJAGRAMI.md): dijagrami sistema, taskova, boot-a, OTA-a, rasporeda i particija (English: [docs/DIAGRAMS.md](docs/DIAGRAMS.md))
@@ -70,6 +71,8 @@ pengy_c/
   test/                     Unity testovi logike (QEMU ili ploča)
   tools/
     build.ps1               build / flash / monitor
+    ports.ps1               spisak COM portova (koji je ploča)
+    *.cmd                   isto, za cmd ili kad PowerShell ne dozvoljava skripte
     make_release.py         pravi OTA manifest od .bin fajla
     run_tests_qemu.ps1      testovi u emulatoru
 ```
@@ -112,23 +115,23 @@ Ignoriše se: `mqtt_secondary`, `ota.channel/latest_manifest_url/beta_manifest_u
 
 Ovo **briše MicroPython i sve fajlove** sa ploče. Prvo na lab ploči.
 
-1. Bekap postojećeg stanja (kao do sada), najmanje config:
+1. Bekap cele ploče, pa config iz bekapa u `config\device\config.json`:
    ```powershell
-   python -m mpremote connect COMx cp :config.json config\device\config.json
+   ..\c3_mini\tools\mp_backup.ps1 -Port COMx
+   Copy-Item ..\c3_mini\deploy\backup_COMx_<datum>_<vreme>\config.json config\device\config.json
    ```
 2. U `config/device/config.json` dodaj `ota.manifest_url`, proveri `device.board`
    (`esp32s3_n16r8` ili `esp32d`) i `device.sensors`.
-3. Upis:
+3. Upis (`-Erase` briše ceo flash i traži da se ukuca `YES`):
    ```powershell
-   .\tools\build.ps1 -Target esp32s3
-   . C:\Espressif\tools\Microsoft.v5.5.6.PowerShell_profile.ps1
-   idf.py -B build-esp32s3 -p COMx erase-flash
-   .\tools\build.ps1 -Target esp32s3 -Port COMx -Flash -Monitor
+   .\tools\build.ps1 -Target esp32s3 -Port COMx -Erase -Flash -Monitor
    ```
 4. Proveri u logu: `reset reason`, `uid=...`, `wifi: connected`, `mqtt: connected`,
    a na brokeru `status=online`, boot `diag`, pa posle ~2 min prvi `minute`.
 
-Kasnije samo aplikacija (config ostaje): `-AppOnly`.
+Kasnije samo aplikacija (config ostaje): `-AppOnly`. Pre `app-flash` skripta briše
+`otadata`, da ploča posle ranijeg OTA-a (rad iz `ota_1`) sigurno pokrene novu aplikaciju
+iz `ota_0`. Sporiji upis za loše kablove: `-Baud 115200`. Port: `.\tools\ports.ps1`.
 Kada se `config/device/config.json` doda ili ukloni, `build.ps1` sam ponovo konfiguriše
 projekat (sa direktnim `idf.py` treba ručno `idf.py reconfigure`).
 
@@ -193,6 +196,7 @@ i na ploču: `cd test; idf.py -p COMx flash monitor`.
 | 2026-11-26 | Pravi firmware u QEMU-u sa primer configom | SPIFFS image ulazi u flash (`storage.bin`); dalji tok nije ocenjiv jer je računar tada bio preopterećen, a QEMU ionako ne emulira Wi-Fi |
 | 2026-11-26 | `tools/make_release.py` na S3 build-u | Čip i verzija pročitani iz slike, manifest ispravan |
 | 2026-11-26 | Komentari prevedeni na engleski, zagrade na svim `if`/`for`/`while` telima | Kod se token po token poklapa sa prethodnim, osim dodatih zagrada (mehanička provera); promenjena samo jedna log poruka. Ponovni build obe ploče bez upozorenja, iste veličine slika; 27/27 testova u QEMU-u |
+| 2026-12-09 | `build.ps1` sa novim `-Erase`/`-Baud`/`-AppOnly` (erase-otadata), `ports.ps1`, `*.cmd` omotači | Build obe ploče preko `.ps1` i `.cmd` prolazi; provere parametara (`-Erase` bez `-Flash`, bez `-Port`) rade. **Upis na ploču ovim skriptama nije proban** (ploča nije bila priključena) |
 | — | Rad na pravoj ploči (Wi-Fi, TLS, senzori, SC, OTA, rollback) | **Nije provereno** |
 
 Ovaj fajl je mesto za dalje beleške o C++ verziji; `../c3_mini` se ne menja.

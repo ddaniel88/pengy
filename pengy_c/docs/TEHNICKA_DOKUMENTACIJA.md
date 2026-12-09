@@ -820,14 +820,20 @@ Podešavanja se nalaze u `sdkconfig.defaults`, a ono što je posebno za ploču u
 
 ESP-IDF 5.5.6 je instaliran u `C:\esp\v5.5.6`. Aktivira se sa
 `C:\Espressif\tools\Microsoft.v5.5.6.PowerShell_profile.ps1`. Skripte ga aktiviraju same.
+Detaljno uputstvo za početnike (pojmovi, svaki korak, greške):
+[UPUTSTVO_BUILD_I_UPIS.md](UPUTSTVO_BUILD_I_UPIS.md).
 
 ```powershell
 cd D:\Daniel\mikrokontroleri\pengy\pengy_c
-.\tools\build.ps1 -Target esp32s3                      # samo build
-.\tools\build.ps1 -Target esp32s3 -Port COMx -Flash    # bootloader, particije, app i config
-.\tools\build.ps1 -Target esp32s3 -Port COMx -AppOnly  # samo aplikacija; config ostaje
-.\tools\build.ps1 -Target esp32s3 -Port COMx -Monitor  # serijski log
+.\tools\build.ps1 -Target esp32s3                             # samo build
+.\tools\build.ps1 -Target esp32s3 -Port COMx -Erase -Flash    # prvi upis: briše ceo flash (traži YES), pa sve
+.\tools\build.ps1 -Target esp32s3 -Port COMx -Flash           # bootloader, particije, otadata, app i config
+.\tools\build.ps1 -Target esp32s3 -Port COMx -AppOnly         # erase-otadata + samo aplikacija; config ostaje
+.\tools\build.ps1 -Target esp32s3 -Port COMx -Monitor         # serijski log
 ```
+
+`-AppOnly` prvo briše `otadata`: `app-flash` uvek piše u `ota_0`, a posle OTA-a ploča može
+da radi iz `ota_1`, pa bi inače i dalje pokretala staru verziju.
 
 Svaka ploča ima svoj build folder (`build-esp32s3`, `build-esp32`) i svoj `sdkconfig`
 unutar njega.
@@ -836,12 +842,12 @@ unutar njega.
 
 Prvi upis **briše MicroPython i sve fajlove** na ploči. Uvek se radi prvo na lab ploči.
 
-1. Napravi bekap, najmanje config-a:
-   `python -m mpremote connect COMx cp :config.json config\device\config.json`.
-   `config/device/` je u `.gitignore`.
+1. Napravi bekap cele ploče: `..\c3_mini\tools\mp_backup.ps1 -Port COMx` (ide u
+   `c3_mini\deploy\backup_<port>_<datum>_<vreme>\`), pa iz njega kopiraj `config.json` u
+   `config\device\config.json`. `config/device/` je u `.gitignore`.
 2. U config dodaj `ota.manifest_url`, pa proveri `device.board` i `device.sensors`.
-3. `idf.py -B build-esp32s3 -p COMx erase-flash`, pa
-   `.\tools\build.ps1 -Target esp32s3 -Port COMx -Flash -Monitor`.
+3. `.\tools\build.ps1 -Target esp32s3 -Port COMx -Erase -Flash -Monitor`
+   (isto kao `idf.py -B build-esp32s3 -p COMx erase-flash`, pa `-Flash -Monitor`).
 4. U logu proveri `reset reason`, `uid=…`, `wifi: connected` i `mqtt: connected`. Na brokeru
    proveri `status=online`, boot `diag` i, posle oko 2 min, prvi `minute`.
 
@@ -853,7 +859,9 @@ odlučuje da li postoji `storage.bin`).
 
 | Alat | Namena |
 | --- | --- |
-| `build.ps1` | build, flash, app-flash i monitor za `esp32s3` ili `esp32`; automatski reconfigure kad se promeni prisustvo config-a |
+| `build.ps1` | build, flash (`-Erase` briše ceo flash pre toga), app-flash (sa `erase-otadata`) i monitor za `esp32s3` ili `esp32`; `-Baud` za sporiji upis; automatski reconfigure kad se promeni prisustvo config-a |
+| `ports.ps1` | spisak COM portova; označava USB čipove ESP32 ploča (Espressif, CP210x, CH34x, FTDI) |
+| `*.cmd` | omotači za `build`, `ports` i `run_tests_qemu`: pokreću `.ps1` iz `cmd`-a ili kad PowerShell ne dozvoljava skripte |
 | `make_release.py` | OTA izdanje: iz `build-<target>/pengy_c.bin` čita čip (offset 12) i verziju (app descriptor), kopira `.bin` i piše `manifest.json` sa veličinom i SHA-256; traži `--base-url https://…` |
 | `run_tests_qemu.ps1` | gradi `test/` za ESP32, pokreće ga u QEMU-u i čeka `PENGY_TESTS_DONE failures=0` |
 

@@ -840,15 +840,20 @@ Settings live in `sdkconfig.defaults`, with board-specific ones in
 
 ESP-IDF 5.5.6 is installed in `C:\esp\v5.5.6` and activated with
 `C:\Espressif\tools\Microsoft.v5.5.6.PowerShell_profile.ps1`. The scripts activate it
-themselves.
+themselves. A beginner's step-by-step guide (in Serbian: terms, every step, errors):
+[UPUTSTVO_BUILD_I_UPIS.md](UPUTSTVO_BUILD_I_UPIS.md).
 
 ```powershell
 cd D:\Daniel\mikrokontroleri\pengy\pengy_c
-.\tools\build.ps1 -Target esp32s3                      # build only
-.\tools\build.ps1 -Target esp32s3 -Port COMx -Flash    # bootloader, partitions, app and config
-.\tools\build.ps1 -Target esp32s3 -Port COMx -AppOnly  # application only; config is kept
-.\tools\build.ps1 -Target esp32s3 -Port COMx -Monitor  # serial log
+.\tools\build.ps1 -Target esp32s3                             # build only
+.\tools\build.ps1 -Target esp32s3 -Port COMx -Erase -Flash    # first flash: erase the whole chip (asks for YES), then everything
+.\tools\build.ps1 -Target esp32s3 -Port COMx -Flash           # bootloader, partitions, otadata, app and config
+.\tools\build.ps1 -Target esp32s3 -Port COMx -AppOnly         # erase-otadata + application only; config is kept
+.\tools\build.ps1 -Target esp32s3 -Port COMx -Monitor         # serial log
 ```
+
+`-AppOnly` erases `otadata` first: `app-flash` always writes `ota_0`, and after an OTA update the
+board may be running from `ota_1`, so it would otherwise keep starting the old version.
 
 Each board has its own build folder (`build-esp32s3`, `build-esp32`) with its own `sdkconfig`
 inside.
@@ -858,12 +863,12 @@ inside.
 The first flash **erases MicroPython and all files** on the board. Always do it on the lab
 board first.
 
-1. Back up the board, at least its config:
-   `python -m mpremote connect COMx cp :config.json config\device\config.json`.
-   `config/device/` is in `.gitignore`.
+1. Back up the whole board: `..\c3_mini\tools\mp_backup.ps1 -Port COMx` (goes to
+   `c3_mini\deploy\backup_<port>_<date>_<time>\`), then copy its `config.json` to
+   `config\device\config.json`. `config/device/` is in `.gitignore`.
 2. Add `ota.manifest_url` to the config, then check `device.board` and `device.sensors`.
-3. `idf.py -B build-esp32s3 -p COMx erase-flash`, then
-   `.\tools\build.ps1 -Target esp32s3 -Port COMx -Flash -Monitor`.
+3. `.\tools\build.ps1 -Target esp32s3 -Port COMx -Erase -Flash -Monitor`
+   (same as `idf.py -B build-esp32s3 -p COMx erase-flash`, then `-Flash -Monitor`).
 4. In the log, check `reset reason`, `uid=…`, `wifi: connected` and `mqtt: connected`. On the
    broker, check `status=online`, the boot `diag` and, after about 2 min, the first `minute`.
 
@@ -875,7 +880,9 @@ itself (CMake decides whether `storage.bin` exists).
 
 | Tool | Purpose |
 | --- | --- |
-| `build.ps1` | build, flash, app-flash and monitor for `esp32s3` or `esp32`; automatic reconfigure when the config file appears or disappears |
+| `build.ps1` | build, flash (`-Erase` wipes the whole chip first), app-flash (with `erase-otadata`) and monitor for `esp32s3` or `esp32`; `-Baud` for slower flashing; automatic reconfigure when the config file appears or disappears |
+| `ports.ps1` | lists COM ports and marks USB chips used on ESP32 boards (Espressif, CP210x, CH34x, FTDI) |
+| `*.cmd` | wrappers for `build`, `ports` and `run_tests_qemu`: run the `.ps1` from `cmd` or when PowerShell blocks scripts |
 | `make_release.py` | OTA release: reads the chip (offset 12) and version (app descriptor) from `build-<target>/pengy_c.bin`, copies the `.bin` and writes `manifest.json` with size and SHA-256; requires `--base-url https://…` |
 | `run_tests_qemu.ps1` | builds `test/` for the ESP32, runs it in QEMU and waits for `PENGY_TESTS_DONE failures=0` |
 

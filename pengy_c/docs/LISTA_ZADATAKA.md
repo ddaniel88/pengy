@@ -72,12 +72,12 @@ Oznake:
 
 - **Zašto:** C++ verzija nije pokrenuta ni na jednoj pravoj ploči.
 - **Kako:**
-  1. Bekap svih fajlova i config-a sa ploče (mpremote) u privatni folder. Config ide u
+  1. Bekap svih fajlova i config-a sa ploče (`..\c3_mini\tools\mp_backup.ps1 -Port COM12`) u privatni folder. Config ide u
      `pengy_c/config/device/config.json`, koji je u `.gitignore`.
   2. U config dodaj `ota.manifest_url`. Ostavi lab UID `pengy-lab-sps30-00f8`; nikad ne
      koristi UID terenskog uređaja.
-  3. `idf.py -B build-esp32s3 -p COM12 erase-flash`, pa
-     `.\tools\build.ps1 -Target esp32s3 -Port COM12 -Flash -Monitor`.
+  3. `.\tools\build.ps1 -Target esp32s3 -Port COM12 -Erase -Flash -Monitor`
+     (detaljno: [UPUTSTVO_BUILD_I_UPIS.md](UPUTSTVO_BUILD_I_UPIS.md)).
 - **Gotovo kad:**
   - u logu se vide `wifi: connected`, `mqtt: connected` i `time synchronized`;
   - na brokeru postoje `status=online` i boot `diag` sa ispravnim `reset_reason`;
@@ -283,3 +283,4 @@ uz tvoje odobrenje:
 | 2026-11-26 | — | Lista napravljena | — |
 | 2026-11-26 | — | C++ komentari prevedeni na engleski, zagrade na svim telima `if`/`for`/`while`; build obe ploče i 27/27 testova | OK |
 | 2026-11-26 | A10 | Commit i push na `develop` (`1531966`, `23edc1e`); bez `config.json` i lokalnih arhiva | OK |
+| 2026-12-09 | — | Uputstva za build/upis: `docs/UPUTSTVO_BUILD_I_UPIS.md` (C++) i `c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md`; `build.ps1` dobio `-Erase`, `-Baud`, `-AppOnly` sa `erase-otadata`; nove skripte `ports.ps1`, `*.cmd`, `c3_mini/tools/mp_*.ps1` | build obe ploče preko `.ps1` i `.cmd` OK; upis i mpremote skripte **nisu probane na ploči** (provereni suvim prolazom) |
