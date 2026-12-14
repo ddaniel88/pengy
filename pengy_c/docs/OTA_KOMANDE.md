@@ -10,6 +10,17 @@ odgovara i kako se prepoznaje uspeh ili greška. Pokriva obe verzije firmvera:
 
 Sve je izvučeno iz koda (stanje 2026-12-09). Izvori su navedeni na kraju dokumenta.
 
+> **Dopuna 2026-12-14.**
+> - C++ `2026-12-14_02` ima komandu `sps30_diag` (daljinska SPS30 dijagnostika i čišćenje),
+>   sa istom porukom i istim izveštajem kao MicroPython. Odeljak 6 sada važi za obe verzije;
+>   razlike su u [6.8](#68-razlike-c-i-micropython).
+> - MicroPython `develop` je 2026-12-14 spojen sa `codex/ota-stability` i sada je
+>   `2026-11-13_04` (verzija na Kowalskom). OTA opis MicroPython-a u odeljcima 2–5 i 9 je
+>   pisan za `.01`. Verzija `.04` dodaje: `request_id` i odgovore na
+>   `<base>/<uid>/ota_status`, odbijanje retained/zauzete/tuđe OTA komande, opcioni
+>   `device` + `manifest_url` + `manifest_sha256` (pin za jedan uređaj) i OTA stanje u `diag`.
+>   Detalji: [`c3_mini/docs/OTA_STABILITY_2026-11-13.md`](../../c3_mini/docs/OTA_STABILITY_2026-11-13.md).
+
 ---
 
 ## 0. Pregled
@@ -19,14 +30,14 @@ Sve je izvučeno iz koda (stanje 2026-12-09). Izvori su navedeni na kraju dokume
 | `ota` | Preuzima i instalira novi firmver sa adrese manifesta iz `config.json` | ✅ | ✅ | MP: samo ako je `ota_token` podešen · C++: uvek |
 | `reboot` | Restartuje uređaj | ✅ | ✅ | MP: **ne** · C++: da |
 | `ping` | Provera da li uređaj prima komande | ✅ (samo log, **nema odgovora**) | ✅ (odgovara `diag` porukom `kind:"ping"`) | ne |
-| `sps30_diag` | Dijagnostika i servisne akcije SPS30 senzora (observe / restart / reset / clean / cancel) | ✅ | ❌ (nepoznata komanda) | da |
+| `sps30_diag` | Dijagnostika i servisne akcije SPS30 senzora (observe / restart / reset / clean / cancel) | ✅ | ✅ od `2026-12-14_02` | da |
 
 Odgovori na komande stižu na:
 
 | Verzija | Gde stiže odgovor |
 |---|---|
 | MicroPython | Nema posebnog topica za odgovore. Rezultat se vidi indirektno: restart, nova `fw` vrednost u `diag`/boot porukama, LED. Izuzetak je `sps30_diag`: izveštaj stiže na `<base>/<uid>/diag`. |
-| C++ | `ota` → `<base>/<uid>/ota_status` (niz statusa) · `ping` → `<base>/<uid>/diag` (`kind:"ping"`) · `reboot` → nema poruke, vidi se novi boot `diag` i `status` = `offline`/`online`. |
+| C++ | `ota` → `<base>/<uid>/ota_status` (niz statusa) · `ping` → `<base>/<uid>/diag` (`kind:"ping"`) · `sps30_diag` → `<base>/<uid>/diag` (`kind:"sps30_diag"`) · `reboot` → nema poruke, vidi se novi boot `diag` i `status` = `offline`/`online`. |
 
 ---
 
@@ -116,7 +127,7 @@ Token je `security.ota_token` iz `config.json` uređaja. Poredi se tačno, kao s
 | `ota`, `security.ota_enabled: false` | odbijeno | odbijeno (`ota disabled`) |
 | `reboot` | **nikad ne traži token** ⚠️ | traži ispravan token; bez podešenog tokena uvek odbijen |
 | `ping` | bez tokena | bez tokena |
-| `sps30_diag` | traži podešen i ispravan token **i** `ota_enabled: true` | n/a |
+| `sps30_diag` | traži podešen i ispravan token **i** `ota_enabled: true` | isto (`sps30_diag: bad token` / `sps30_diag: ota disabled`) |
 
 Odbijene komande **ne dobijaju nikakav MQTT odgovor**, ni u jednoj verziji. Razlog se
 vidi samo u serijskom logu.
@@ -398,11 +409,12 @@ odbijena (izveštaj `outcome: "refused"`, videti 6.4).
 
 ---
 
-## 6. Komanda `sps30_diag` (samo MicroPython)
+## 6. Komanda `sps30_diag`
 
 Služi za daljinsku dijagnostiku SPS30 senzora i servisne akcije (restart merenja, reset
 senzora, čišćenje ventilatora). Rezultat svake faze stiže kao izveštaj na
-`<base>/<uid>/diag`.
+`<base>/<uid>/diag`. Postoji u MicroPython-u i, od `2026-12-14_02`, u C++ verziji, sa
+istom porukom, istim pravilima i istim izveštajem (razlike: [6.8](#68-razlike-c-i-micropython)).
 
 ### 6.1 Poruka
 
@@ -537,7 +549,57 @@ python c3_mini/tools/rico_mqtt.py --config <lokalni_config.json> --device <uid> 
 ```
 
 `--device` mora da se poklapa sa `device.uid` u konfiguraciji. Alat šalje na `.../cmd`,
-sa QoS 1 i bez retain-a.
+sa QoS 1 i bez retain-a. Isti alat radi i sa C++ uređajem.
+
+### 6.6 C++: gde se šta radi
+
+- `main/commands.cpp` proverava token, `ota_enabled`, akciju, `test_id` i `seq`.
+- `main/main.cpp` proverava da uređaj ima SPS30 i da je red slobodan, pa **trajno upiše
+  `seq` u NVS** (namespace `pengy_sps30`, ključ `seq`) **pre** nego što prosledi akciju.
+  Ako NVS nije dostupan, komanda se odbija. Posle restarta se komanda nikad ne ponavlja.
+- Proba (`main/sps30_probe.cpp`) radi u tasku `sampler`, jedinom koji koristi I2C. Glavna
+  petlja nikad ne komunicira direktno sa senzorom.
+- Gotov izveštaj šalje glavna petlja na `<base>/<uid>/diag` (QoS 1). Izveštaj je
+  **isporučen** tek kad broker potvrdi prijem (PUBACK). Ako to ne stigne, slanje se ponavlja
+  na 30 s, najviše 3 puta, posle čega se izveštaj odbacuje.
+- I2C komande: verzija `0xD100`, product `0xD002`, serijski broj `0xD033`, interval
+  automatskog čišćenja `0x8004` (samo čitanje), status registar `0xD206` (samo čitanje, ne
+  briše se), data-ready `0x0202`, merenje `0x0300`, stop `0x0104`, reset `0xD304`, start
+  `0x0010`, čišćenje ventilatora `0x5607` (šalje se jednom, bez ponavljanja).
+- Posle `restart`/`reset` proba sama ponovo pokreće merenje. Ako start ne uspe, sampler
+  posle najviše 30 s pokuša ponovo, kao posle niza grešaka.
+
+### 6.7 Primer: daljinsko čišćenje SPS30
+
+Čišćenje je dozvoljeno samo u sesiji u kojoj je `observe` izveštaj već **isporučen**, da
+bi se stanje pre čišćenja uvek sačuvalo:
+
+```powershell
+# 1. observe: stanje pre čišćenja (izveštaj phase=observe, outcome=complete)
+python c3_mini/tools/rico_mqtt.py --config <lokalni_config.json> --device <uid> --action observe --test-id kow-20261214 --seq 1765700000 --send
+# 2. tek kad stigne observe izveštaj: clean, ista sesija (isti test_id), veći seq
+python c3_mini/tools/rico_mqtt.py --config <lokalni_config.json> --device <uid> --action clean --test-id kow-20261214 --seq 1765700100 --send
+```
+
+Izveštaj `clean` stiže posle oko 70–100 s (40 s čišćenja i smirivanja, pa do 10 okvira).
+U njemu su `info.cleaning_command_sent`, status registar pre i posle i novi uzorci.
+Čišćenje se ne ponavlja automatski, a interval automatskog čišćenja se ne menja.
+
+### 6.8 Razlike C++ i MicroPython
+
+| Tema | MicroPython | C++ |
+|---|---|---|
+| Gde se pamti poslednji `seq` | `sps30_command.json` | NVS (`pengy_sps30` / `seq`) |
+| `seq` kao `1.0` | odbija (mora JSON integer) | prihvata ceo broj zapisan kao `1.0` (cJSON ne razlikuje) |
+| Dužina `test_id` | 1–40 znakova | 1–40 bajtova |
+| Odbijena komanda (token, polja, `seq`) | tiho, bez loga | bez MQTT odgovora, razlog u serijskom logu (`sps30_diag: ...`) |
+| Ritam koraka | jedna I2C operacija po prolazu petlje; data-ready na 2 s | čitanja `version` … `status_before` u jednom koraku; data-ready na svakih 3 s (ritam `sampler`-a) |
+| Isporučen izveštaj | uspešno poslat na socket | potvrđen od brokera (PUBACK, QoS 1) |
+| Omot izveštaja | `{"device","ts","fw","sensor_diagnostics"}` | isto + `"kind":"sps30_diag"` |
+| `cancel` kad nijedna faza ne radi | pravi izveštaj `cancelled` za poslednju fazu | `refused` |
+| PM pravilo u izveštaju (`accepted`, `range_rejected`) | 0..1000 | 0..1000 i PM1/PM2.5/PM10 sva tri < 1 (isto kao minutno pravilo C++ verzije) |
+| Ne-konačne vrednosti u `raw_pm`/`raw_all` | string (`"nan"`, `"inf"`) | isto |
+| SPS30 brojači u periodičnom `diag` (`sensor_diagnostics.totals`), `/sps30_raw` capture | da | ne |
 
 ---
 
@@ -548,9 +610,9 @@ sa QoS 1 i bez retain-a.
 | nije JSON | log `Invalid JSON in command`, ignoriše se | log `command rejected: invalid json` |
 | JSON koji nije objekat | ignoriše se | `missing op` |
 | nema `op` | log `Command without 'op' field` | `missing op` |
-| nepoznat `op` (npr. `sps30_diag` na C++, `"OTA"` na C++) | log `Unknown op: ...` | `unknown op ...` |
+| nepoznat `op` (npr. `"OTA"` na C++) | log `Unknown op: ...` | `unknown op ...` |
 | retained `ota`/`reboot`/`ping` | **izvršava se** ⚠️ | `ignoring retained command` |
-| retained `sps30_diag` | ignoriše se | n/a |
+| retained `sps30_diag` | ignoriše se | `ignoring retained command` |
 | pogrešan token | log, ignoriše se | `<op>: bad token` |
 
 Ni u jednom od ovih slučajeva uređaj **ne šalje odgovor** preko MQTT-a.
@@ -619,7 +681,7 @@ PowerShell, JSON treba staviti u jednostruke navodnike.
 | Probni boot | 2 boota × 180 s, potvrda posle 30 s + diag | 600 s, potvrda posle 30 s + PUBACK boot diag |
 | `reboot` token | ne | da |
 | `ping` odgovor | nema | `diag` sa `kind: "ping"` |
-| `sps30_diag` | da | ne |
+| `sps30_diag` | da | da, od `2026-12-14_02` (razlike u 6.8) |
 | Retained komande | izvršavaju se (osim `sps30_diag`) | uvek se ignorišu |
 | Prazan `ota_token` | OTA bez tokena | OTA i reboot zaključani |
 | `op` velika slova | prihvata | ne prihvata |
@@ -644,10 +706,11 @@ PowerShell, JSON treba staviti u jednostruke navodnike.
 7. **Payload `ota` komande se na MicroPython-u ignoriše**, pa ne postoji „OTA sa ovog
    URL-a“. Za drugi manifest treba promeniti konfiguraciju (USB) ili objaviti na URL koji
    uređaj već koristi.
-8. **`sps30_diag` troši `seq` i kad akcija bude odbijena**, a `refused` izveštaj može
+8. **`sps30_diag` (obe verzije) troši `seq` i kad akcija bude odbijena**, a `refused` izveštaj može
    da izostane ako je slot zauzet. Sledeći pokušaj mora da ima veći `seq`.
 9. **Dok `sps30_diag` faza radi, SPS30 ne daje minutne vrednosti** (do 2–3 min, plus
-   40 s posle `clean`). U bazi se to vidi kao rupa u PM podacima.
+   40 s posle `clean`), u obe verzije. U bazi se to vidi kao rupa u PM podacima; meteo
+   vrednosti se šalju normalno, a PM se ne menja nulom ni starom vrednošću.
 
 ---
 
@@ -668,5 +731,8 @@ C++ (`pengy_c`):
 - [main/mqtt_link.cpp](../main/mqtt_link.cpp): pretplata na `cmd/#`, filtriranje retained/velikih poruka, `status`/LWT
 - [main/main.cpp](../main/main.cpp): `handle_commands`, `check_health` (zaštita od 15 min)
 - [main/ota_update.cpp](../main/ota_update.cpp): OTA tok, `ota_status`, kodovi grešaka, probni boot
+- [main/sps30_probe.cpp](../main/sps30_probe.cpp): `sps30_diag` sesija, faze, izveštaj
+- [main/sampler.cpp](../main/sampler.cpp): red zahteva/izveštaja, pauza SPS30 PM-a tokom faze
+- [main/sensors/sps30.cpp](../main/sensors/sps30.cpp): SPS30 I2C komande
 - [main/diag.cpp](../main/diag.cpp): sadržaj `diag` poruka (`boot`, `periodic`, `ping`)
 - [tools/make_release.py](../tools/make_release.py): pravljenje `.bin` izdanja i manifesta

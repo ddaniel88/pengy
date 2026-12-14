@@ -13,6 +13,11 @@
 
 bool pm_value_valid(double v);
 
+// PM rule for one sample: false if the PM group of this sample must be omitted
+// (any PM value outside 0..1000 or not finite, or PM1, PM2.5 and PM10 all < 1).
+// Used by MinuteWindow::add() and by the SPS30 diagnostics (sps30_probe).
+bool pm_sample_valid(const Sample& s);
+
 // Average of the sorted values; if trim=true and there are more than 2 values,
 // one smallest and one largest value are discarded. n must be > 0.
 double trimmed_mean(const double* values, int n, bool trim);

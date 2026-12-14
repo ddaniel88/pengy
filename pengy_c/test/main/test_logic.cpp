@@ -322,6 +322,14 @@ void test_payload_minute_format();
 void test_payload_minute_empty_not_sent();
 void test_payload_agg_format();
 
+// From test_sps30.cpp
+void test_command_sps30_diag_parse();
+void test_sps30_observe_reports_without_touching_sensor();
+void test_sps30_clean_only_after_delivered_observe();
+void test_sps30_reset_only_after_delivered_restart();
+void test_sps30_rejected_frames_stay_in_raw_trace();
+void test_sps30_cancel_timeout_and_failed_clean();
+
 extern "C" void app_main(void)
 {
     UNITY_BEGIN();
@@ -337,6 +345,12 @@ extern "C" void app_main(void)
     RUN_TEST(test_payload_minute_format);
     RUN_TEST(test_payload_minute_empty_not_sent);
     RUN_TEST(test_payload_agg_format);
+    RUN_TEST(test_command_sps30_diag_parse);
+    RUN_TEST(test_sps30_observe_reports_without_touching_sensor);
+    RUN_TEST(test_sps30_clean_only_after_delivered_observe);
+    RUN_TEST(test_sps30_reset_only_after_delivered_restart);
+    RUN_TEST(test_sps30_rejected_frames_stay_in_raw_trace);
+    RUN_TEST(test_sps30_cancel_timeout_and_failed_clean);
     RUN_TEST(test_trimmed_mean_constant);
     RUN_TEST(test_trimmed_mean_drops_one_outlier);
     RUN_TEST(test_trimmed_mean_two_values_not_trimmed);

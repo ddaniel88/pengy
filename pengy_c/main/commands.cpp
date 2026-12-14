@@ -1,5 +1,6 @@
 #include "commands.h"
 
+#include <cmath>
 #include <cstring>
 
 #include "cJSON.h"
@@ -30,6 +31,32 @@ bool token_ok(const cJSON* root, const AppConfig& cfg)
     }
     const cJSON* t = cJSON_GetObjectItemCaseSensitive(root, "token");
     return cJSON_IsString(t) && cfg.ota_token == t->valuestring;
+}
+
+// Same rules as MicroPython (maintenance_handler._handle_sps30): token, ota_enabled,
+// action from the list, test_id 1..40 characters, 0 < seq < 2147483647.
+void parse_sps30(const cJSON* root, const AppConfig& cfg, Command& cmd)
+{
+    const cJSON* action = cJSON_GetObjectItemCaseSensitive(root, "action");
+    const cJSON* test_id = cJSON_GetObjectItemCaseSensitive(root, "test_id");
+    const cJSON* seq = cJSON_GetObjectItemCaseSensitive(root, "seq");
+    if (!cfg.ota_enabled) {
+        cmd.rejected = "sps30_diag: ota disabled";
+    } else if (!token_ok(root, cfg)) {
+        cmd.rejected = "sps30_diag: bad token";
+    } else if (!cJSON_IsString(action) || !sps30_action_parse(action->valuestring, cmd.sps30.action)) {
+        cmd.rejected = "sps30_diag: bad action";
+    } else if (!cJSON_IsString(test_id) || std::strlen(test_id->valuestring) < 1 ||
+               std::strlen(test_id->valuestring) > 40) {
+        cmd.rejected = "sps30_diag: bad test_id";
+    } else if (!cJSON_IsNumber(seq) || seq->valuedouble != std::floor(seq->valuedouble) ||
+               seq->valuedouble <= 0 || seq->valuedouble >= 2147483647.0) {
+        cmd.rejected = "sps30_diag: bad seq";
+    } else {
+        std::strncpy(cmd.sps30.test_id, test_id->valuestring, sizeof cmd.sps30.test_id - 1);
+        cmd.sps30.seq = static_cast<int32_t>(seq->valuedouble);
+        cmd.op = CommandOp::Sps30Diag;
+    }
 }
 
 }  // namespace
@@ -66,6 +93,8 @@ Command command_parse(const char* json, const AppConfig& cfg)
         } else {
             cmd.op = CommandOp::Ota;
         }
+    } else if (std::strcmp(op->valuestring, "sps30_diag") == 0) {
+        parse_sps30(root, cfg, cmd);
     } else {
         cmd.rejected = std::string("unknown op ") + op->valuestring;
     }

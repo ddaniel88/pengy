@@ -12,6 +12,7 @@ idf_component_register(
         "payloads.cpp"
         "sampler.cpp"
         "sensor_community.cpp"
+        "sps30_probe.cpp"
         "wifi_link.cpp"
         "logic/aqi.cpp"
         "logic/average_window.cpp"

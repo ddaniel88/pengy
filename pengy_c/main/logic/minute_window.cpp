@@ -52,17 +52,11 @@ void MinuteWindow::reset()
     pm_rejected_ = false;
 }
 
-void MinuteWindow::add(const Sample& s)
+bool pm_sample_valid(const Sample& s)
 {
-    if (s.empty()) {
-        return;
-    }
-
-    // First apply the PM rule to the whole sample.
-    bool pm_ok = true;
     for (int f = 0; f < kFieldCount; ++f) {
         if (s.has[f] && is_pm(static_cast<Field>(f)) && !pm_value_valid(s.value[f])) {
-            pm_ok = false;
+            return false;
         }
     }
     // PM1, PM2.5 and PM10 all present and strictly below 1 µg/m³: reject the
@@ -70,10 +64,18 @@ void MinuteWindow::add(const Sample& s)
     const int p1 = field_index(Field::Pm1);
     const int p25 = field_index(Field::Pm25);
     const int p10 = field_index(Field::Pm10);
-    if (pm_ok && s.has[p1] && s.has[p25] && s.has[p10] &&
-        s.value[p1] < kPmLow && s.value[p25] < kPmLow && s.value[p10] < kPmLow) {
-        pm_ok = false;
+    return !(s.has[p1] && s.has[p25] && s.has[p10] &&
+             s.value[p1] < kPmLow && s.value[p25] < kPmLow && s.value[p10] < kPmLow);
+}
+
+void MinuteWindow::add(const Sample& s)
+{
+    if (s.empty()) {
+        return;
     }
+
+    // First apply the PM rule to the whole sample.
+    const bool pm_ok = pm_sample_valid(s);
     if (!pm_ok) {
         pm_rejected_ = true;
     }

@@ -32,7 +32,9 @@ Lista konkretnih zadataka koji proizlaze iz ovog poređenja: [LISTA_ZADATAKA.md]
 
 - **Dokazana je na terenu**, posle više nedelja rada i sa poznatim ponašanjem.
 - **Ima SPS30 dijagnostiku i daljinsko čišćenje** (`sps30_diag`). Kod Kowalskog je jedno
-  čišćenje vratilo PM2.5 sa hiljada na oko 3,5 µg/m³.
+  čišćenje vratilo PM2.5 sa hiljada na oko 3,5 µg/m³. *(Dopuna 2026-12-14: C++ od
+  `2026-12-14_02` ima istu komandu; nije proverena na pravom SPS30. Snimanje sirovih okvira
+  `/sps30_raw` i dalje postoji samo u Python verziji.)*
 - **Ima buffer** neposlatih poruka, iako sa duplikatima.
 - Ima setup AP i lokalni HTTP server. Ovo je istovremeno i rizik.
 - Ima 109 host testova, uključujući OTA recovery i SPS30 dijagnostiku. C++ ima 27 testova

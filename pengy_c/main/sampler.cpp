@@ -1,5 +1,8 @@
 #include "sampler.h"
 
+#include <cstdlib>
+#include <cstring>
+
 #include "clock.h"
 #include "esp_log.h"
 #include "esp_task_wdt.h"
@@ -35,6 +38,16 @@ int64_t s_last_begin_us[kMaxSensors] = {};
 int s_count = 0;
 MinuteWindow s_window;
 
+// SPS30 diagnostics: requests/deliveries in, reports (heap strings) out.
+struct Sps30Event {
+    enum Kind : uint8_t { Request, DeliveredOk, DeliveredFail } kind = Request;
+    Sps30Request request;
+};
+Sps30* s_sps30 = nullptr;
+Sps30Probe* s_probe = nullptr;
+QueueHandle_t s_sps30_in = nullptr;   // Sps30Event
+QueueHandle_t s_sps30_out = nullptr;  // char* (malloc), freed by the receiver
+
 bool needs_i2c(const AppConfig& cfg)
 {
     for (const auto& name : cfg.sensors) {
@@ -56,7 +69,10 @@ void create_sensors(const AppConfig& cfg, const BoardPins& pins)
         }
         Sensor* s = nullptr;
         if (name == "sps30" && s_bus.ready()) {
-            s = new Sps30(s_bus);
+            if (s_sps30 == nullptr) {
+                s_sps30 = new Sps30(s_bus);
+                s = s_sps30;
+            }
         } else if (name == "sen55" && s_bus.ready()) {
             s = new Sen55(s_bus);
         } else if (name == "bme280" && s_bus.ready()) {
@@ -89,6 +105,17 @@ Sample read_all(int64_t now_us)
     Sample merged;
     for (int i = 0; i < s_count; ++i) {
         SensorStatus& st = s_status[i];
+        if (s_sensors[i] == s_sps30 && s_sps30 != nullptr) {
+            // During a diagnostic phase or cleaning + settling the SPS30 is not read
+            // for the minute: PM is simply missing (never zero, never an old value).
+            if (s_probe->pm_paused(now_us / 1000)) {
+                continue;
+            }
+            // After a diagnostic stop/reset the sensor may be idle: start it again.
+            if (st.started && !s_sps30->measuring()) {
+                st.started = false;
+            }
+        }
         if (!st.started) {
             if (now_us - s_last_begin_us[i] >= kBeginRetryUs) {
                 try_begin(i, now_us);
@@ -118,6 +145,33 @@ Sample read_all(int64_t now_us)
         }
     }
     return merged;
+}
+
+void sps30_tick(int64_t now_ms)
+{
+    if (s_probe == nullptr) {
+        return;
+    }
+    Sps30Event ev;
+    while (xQueueReceive(s_sps30_in, &ev, 0) == pdTRUE) {
+        if (ev.kind == Sps30Event::Request) {
+            ESP_LOGI(TAG, "sps30_diag %s test_id=%s seq=%ld", sps30_action_name(ev.request.action),
+                     ev.request.test_id, static_cast<long>(ev.request.seq));
+            s_probe->request(ev.request, *s_sps30, now_ms);
+        } else {
+            s_probe->delivered(ev.kind == Sps30Event::DeliveredOk);
+        }
+    }
+    s_probe->tick(*s_sps30, now_ms);
+
+    std::string json;
+    if (uxQueueSpacesAvailable(s_sps30_out) > 0 && s_probe->take_report(json)) {
+        char* copy = strdup(json.c_str());
+        if (copy == nullptr || xQueueSend(s_sps30_out, &copy, 0) != pdTRUE) {
+            free(copy);
+            s_probe->delivered(false);
+        }
+    }
 }
 
 void task(void*)
@@ -160,6 +214,7 @@ void task(void*)
             }
         }
 
+        sps30_tick(esp_timer_get_time() / 1000);
         const Sample s = read_all(esp_timer_get_time());
         if (!s.empty()) {
             s_window.add(s);
@@ -182,11 +237,60 @@ void sampler_start(const AppConfig& cfg, const BoardPins& pins, QueueHandle_t ou
     if (s_count == 0) {
         ESP_LOGW(TAG, "no sensors configured (device.sensors)");
     }
-    xTaskCreate(task, "sampler", 4096, nullptr, 5, nullptr);
+    if (s_sps30 != nullptr) {
+        s_probe = new Sps30Probe(cfg.trim);
+        s_sps30_in = xQueueCreate(4, sizeof(Sps30Event));
+        s_sps30_out = xQueueCreate(1, sizeof(char*));
+    }
+    // 6 KB: the SPS30 diagnostic report is built with cJSON in this task.
+    xTaskCreate(task, "sampler", 6144, nullptr, 5, nullptr);
 }
 
 int sampler_status(const SensorStatus** list)
 {
     *list = s_status;
     return s_count;
+}
+
+bool sampler_has_sps30()
+{
+    return s_probe != nullptr;
+}
+
+bool sampler_sps30_can_queue()
+{
+    // One place stays free for the delivery result.
+    return s_sps30_in != nullptr && uxQueueSpacesAvailable(s_sps30_in) > 1;
+}
+
+bool sampler_sps30_request(const Sps30Request& r)
+{
+    if (!sampler_sps30_can_queue()) {
+        return false;
+    }
+    Sps30Event ev;
+    ev.kind = Sps30Event::Request;
+    ev.request = r;
+    return xQueueSend(s_sps30_in, &ev, 0) == pdTRUE;
+}
+
+bool sampler_sps30_take_report(std::string& json)
+{
+    char* text = nullptr;
+    if (s_sps30_out == nullptr || xQueueReceive(s_sps30_out, &text, 0) != pdTRUE) {
+        return false;
+    }
+    json = text;
+    free(text);
+    return true;
+}
+
+void sampler_sps30_delivered(bool ok)
+{
+    if (s_sps30_in == nullptr) {
+        return;
+    }
+    Sps30Event ev;
+    ev.kind = ok ? Sps30Event::DeliveredOk : Sps30Event::DeliveredFail;
+    xQueueSend(s_sps30_in, &ev, pdMS_TO_TICKS(100));
 }

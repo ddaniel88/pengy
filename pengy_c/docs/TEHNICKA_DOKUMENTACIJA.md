@@ -142,7 +142,7 @@ postoji profil ploče, ali C3 nije cilj.
 | Task | Fajl | Stack | Prioritet | Task WDT | Uloga |
 | --- | --- | --- | --- | --- | --- |
 | `main` | `main.cpp` | 8192 | 1 | da | Glavna petlja: slanje minuta, agregata i dijagnostike, SC raspored, komande, zdravlje, LED. Krug traje najviše oko 200 ms. |
-| `sampler` | `sampler.cpp` | 4096 | 5 | da | Na svakih `sample_interval_s` (3 s) čita sve senzore. Na granici minuta šalje `Record`. |
+| `sampler` | `sampler.cpp` | 6144 (do `2026-12-14_01`: 4096) | 5 | da | Na svakih `sample_interval_s` (3 s) čita sve senzore. Na granici minuta šalje `Record`. Izvršava i SPS30 dijagnostiku (`sps30_diag`) i pravi njen izveštaj (cJSON), zato veći stack. |
 | `sc` | `sensor_community.cpp` | 8192 | 3 | ne | HTTPS POST na Sensor.Community. Čeka na red, a HTTP ima timeout. |
 | `ota` | `ota_update.cpp` | 8192 | 4 | ne | Postoji samo dok traje nadogradnja. Glavna petlja ga ograničava na 15 min. |
 | ESP-IDF | — | — | — | ne | esp-mqtt (veza, keepalive, ponovno povezivanje), Wi-Fi, lwIP, SNTP, esp_timer. |
@@ -154,6 +154,8 @@ Redovi (FreeRTOS queue):
 | `minutes` | `Record` | 4 | `sampler` → `main` |
 | `commands` | `CommandMsg` (512 B JSON) | 4 | esp-mqtt događaj → `main` |
 | SC red | `Record` | 1 (prepisuje se) | `main` → `sc` |
+| SPS30 zahtevi | `sps30_diag` akcija ili rezultat isporuke izveštaja | 4 | `main` → `sampler` |
+| SPS30 izveštaji | `char*` (JSON) | 1 | `sampler` → `main` |
 
 ### 5.3 Tok podataka
 
@@ -166,7 +168,7 @@ main petlja ◀─────────────────────�
   ├─ AverageWindow (10 min, poravnato po satu) ──▶ MQTT <base>/<uid>/agg
   └─ AverageWindow (od poslednjeg SC slanja) ── na 145 s ──▶ red SC ──▶ task sc ──▶ HTTPS POST
 
-esp-mqtt ── <base>/<uid>/cmd/# ──▶ red "commands" ──▶ main ──▶ ping / reboot / OTA task
+esp-mqtt ── <base>/<uid>/cmd/# ──▶ red "commands" ──▶ main ──▶ ping / reboot / OTA task / sps30_diag → sampler
 ```
 
 ### 5.4 Pokretanje
@@ -200,7 +202,8 @@ for (;;) {
     send_sc_if_due(now);                 // na sc_interval_s (po uptime-u)
     send_boot_diag(now);                 // dok broker ne potvrdi boot diag
     send_periodic_diag(now);             // na periodic_diag_s
-    handle_commands(now);                // ping / reboot / ota
+    handle_commands(now);                // ping / reboot / ota / sps30_diag
+    send_sps30_report(now);              // SPS30 izveštaj iz sampler-a, do 3 pokušaja
     ota_trial_tick(boot_delivered_, now);// potvrda ili rollback nove verzije
     check_health(now);                   // OTA predugo / nema MQTT potvrde -> restart
     update_led();
@@ -307,9 +310,14 @@ po transakciji, glitch filter 7 i uključeni interni pull-up otpornici.
   4. Prve četiri vrednosti su masene koncentracije PM1, PM2.5, PM4 i PM10.
 - Merenje radi neprekidno. Automatsko čišćenje ventilatora radi sam senzor, po svom
   podešenom intervalu.
-- **Nije preneto iz MicroPython verzije**: `sps30_diag` (observe, restart, reset, clean,
-  cancel), snimanje sirovih okvira i čitanje serijskog broja, verzije, status registra i
-  intervala čišćenja.
+- Od `2026-12-14_02` drajver ima i komande za dijagnostiku (`Sps30Port`): verzija
+  (0xD100), product (0xD002), serijski broj (0xD033), interval automatskog čišćenja (0x8004,
+  samo čitanje), status registar (0xD206, samo čitanje), stop (0x0104), reset (0xD304),
+  start (0x0010) i ručno čišćenje ventilatora (0x5607). Poziva ih samo `sps30_probe` u tasku
+  `sampler`, na komandu `sps30_diag` ([9.1](#91-sps30_diag-dijagnostika-i-čišćenje-sps30)).
+  Pri pokretanju se i dalje ne šalje RESET, a interval automatskog čišćenja se ne menja.
+- **Nije preneto iz MicroPython verzije**: automatsko snimanje sirovih okvira (`/sps30_raw`)
+  i SPS30 brojači u periodičnom `diag`-u.
 
 ### 7.2 SEN55 (`sensors/sen55.cpp`)
 
@@ -396,7 +404,7 @@ se zasniva potvrda boot diag-a i pravilo „nema potvrde N minuta → restart“
 | --- | --- | --- | --- |
 | `<base>/<uid>/minute` | izlaz | `mqtt_primary.retain` | minutni prosek |
 | `<base>/<uid>/agg` | izlaz | `mqtt_primary.retain` | 10-minutni agregat |
-| `<base>/<uid>/diag` | izlaz | ne | `kind`: `boot`, `periodic`, `ping` |
+| `<base>/<uid>/diag` | izlaz | ne | `kind`: `boot`, `periodic`, `ping`, `sps30_diag` |
 | `<base>/<uid>/ota_status` | izlaz | ne | tok OTA-a |
 | `<base>/<uid>/status` | izlaz | da | `online` / `offline` (običan tekst) |
 | `<base>/<uid>/cmd/...` | ulaz | **ne sme** | komande ([9](#9-komande)) |
@@ -466,6 +474,7 @@ Komanda je JSON objekat koji se šalje **bez retain-a** na `<base>/<uid>/cmd/<bi
 | `ping` | ne | Odmah šalje `diag` sa `kind: "ping"`. |
 | `reboot` | da | Restartuje uređaj posle 2 s. |
 | `ota` | da, i `security.ota_enabled` | Pokreće OTA ([10](#10-ota-nadogradnja)). |
+| `sps30_diag` | da, i `security.ota_enabled` | SPS30 dijagnostika i servisne akcije, uključujući daljinsko čišćenje ([9.1](#91-sps30_diag-dijagnostika-i-čišćenje-sps30)). Od `2026-12-14_02`. |
 
 ```json
 {"op":"ota","token":"<security.ota_token>","request_id":"ota-2026-11-27-01"}
@@ -476,7 +485,46 @@ Komanda je JSON objekat koji se šalje **bez retain-a** na `<base>/<uid>/cmd/<bi
 - `request_id` se čisti na `[A-Za-z0-9._:-]` i najviše 40 znakova. Vraća se u `ota_status`
   porukama.
 - Odbijena komanda (pogrešan token, nepoznat `op`, neispravan JSON) se samo ispisuje u
-  serijskom logu. Na MQTT ide odgovor samo za odbijen OTA (`ota_status: rejected`).
+  serijskom logu. Na MQTT ide odgovor samo za odbijen OTA (`ota_status: rejected`) i za
+  `sps30_diag` akciju koja nije dozvoljena u tom trenutku (`outcome: "refused"`).
+
+### 9.1 `sps30_diag`: dijagnostika i čišćenje SPS30
+
+Ista poruka, ista pravila i isti izveštaj kao u MicroPython verziji, pa radi i alat
+`c3_mini/tools/rico_mqtt.py`. Potpun opis polja i izveštaja: [OTA_KOMANDE.md, odeljak 6](OTA_KOMANDE.md#6-komanda-sps30_diag).
+
+```json
+{"op":"sps30_diag","token":"<security.ota_token>","action":"observe","test_id":"kow-20261214","seq":1765700000}
+```
+
+| Akcija | Šta radi | Kada je dozvoljena |
+| --- | --- | --- |
+| `observe` | Čita verziju, product, serijski broj, interval automatskog čišćenja i status registar, pa do 10 okvira. Ne menja stanje senzora. | nijedna faza ne radi, čišćenje ne traje, nema neposlatog izveštaja; počinje novu sesiju (`test_id`) |
+| `restart` | Stop → Start (30 s smirivanja) → okviri | ista sesija, `observe` izveštaj isporučen, jednom po sesiji |
+| `reset` | Reset senzora → Start (30 s) → okviri | kao `restart`, plus isporučen `restart` izveštaj |
+| `clean` | Ručno čišćenje ventilatora (0x5607, jednom, bez ponavljanja) → 40 s čišćenja i smirivanja → okviri | kao `restart`; senzor mora da meri, inače `command_failed` |
+| `cancel` | Prekida fazu koja radi (`outcome: "cancelled"`) | ista sesija i faza radi |
+
+Tok u kodu:
+
+1. `commands.cpp` proverava token, `ota_enabled`, akciju, `test_id` (1–40) i `seq`
+   (0 < seq < 2147483647).
+2. `main.cpp` proverava da je SPS30 u `device.sensors` i da je red slobodan, pa `seq` mora
+   biti **strogo veći** od poslednjeg u NVS-u (`pengy_sps30`/`seq`). Novi `seq` se upiše
+   **pre** prosleđivanja, pa se posle restarta komanda nikad ne ponavlja. Ako NVS nije
+   dostupan, komanda se odbija.
+3. `sampler` prima zahtev kroz red i pokreće `Sps30Probe` (`sps30_probe.cpp`). Proba
+   napreduje jedan korak po ciklusu sampler-a (3 s), sa rokom od 120 s (`clean`: 180 s).
+4. Dok faza radi i još 40 s posle komande čišćenja, sampler ne čita SPS30 za minut. PM tog
+   minuta izostaje, a meteo se šalje normalno. Nula ili stara vrednost se nikad ne upisuju.
+5. Izveštaj (`{"device","ts","fw","kind":"sps30_diag","sensor_diagnostics":{"Sps30Sensor":{…}}}`)
+   šalje glavna petlja na `diag`. Isporučen je tek kad ga broker potvrdi (PUBACK). Ako ne
+   stigne potvrda, slanje se ponavlja na 30 s, najviše 3 puta.
+6. Okviri koje PM pravilo odbije (van 0..1000, NaN, PM1/PM2.5/PM10 sva tri < 1) ostaju u
+   `raw_pm` i `raw_all`, sa `accepted: false`. `result` postoji samo ako nijedan okvir faze
+   nije odbijen.
+7. Posle `restart`/`reset` proba sama pokreće merenje. Ako to ne uspe, sampler pokušava
+   ponovo posle najviše 30 s.
 
 ## 10. OTA nadogradnja
 
@@ -631,7 +679,7 @@ Sve `diag` poruke idu na `<base>/<uid>/diag` bez retain-a.
 | `device` | uid uređaja |
 | `ts` | epoch u sekundama, samo ako je sat podešen |
 | `fw` | verzija firmware-a |
-| `kind` | `boot`, `periodic` ili `ping` |
+| `kind` | `boot`, `periodic`, `ping` ili `sps30_diag` (izveštaj SPS30 dijagnostike, [9.1](#91-sps30_diag-dijagnostika-i-čišćenje-sps30)) |
 | `uptime_ms` | vreme rada u ms |
 | `heap_free`, `heap_min_free` | slobodna memorija sada i najmanje od boot-a |
 | `heap_internal_free`, `heap_internal_largest` | slobodna interna RAM memorija i najveći slobodan blok |
@@ -882,7 +930,8 @@ emulatoru ESP32**, bez ploče:
 QEMU se instalira jednom: `python $env:IDF_PATH\tools\idf_tools.py install qemu-xtensa`.
 Ista test aplikacija može da radi i na ploči: `cd test; idf.py -p COMx flash monitor`.
 
-Pokriveno je 31 test (2026-11-26: 27/27 prolazi; posle PM < 1 pravila, 2026-12-14: vidi README).
+Pokriveno je 37 testova (2026-11-26: 27/27 prolazi; 2026-12-14 posle PM < 1 pravila 31/31,
+a posle `sps30_diag` 37/37).
 
 `test_logic.cpp`, 19 testova:
 - trimovani prosek: konstanta, jedan ekstrem, dve vrednosti bez trima;
@@ -906,8 +955,17 @@ Pokriveno je 31 test (2026-11-26: 27/27 prolazi; posle PM < 1 pravila, 2026-12-1
   isključen OTA ili prazan token, neispravan JSON;
 - tačan JSON izgled `minute` i `agg` poruka, a minut bez podataka se ne šalje.
 
+`test_sps30.cpp`, 6 testova (lažni SPS30, bez I2C-a):
+- parsiranje `sps30_diag`: token, `ota_enabled`, akcija, `test_id`, granice `seq`;
+- `observe` izveštaj (verzija, serijski broj, interval, status, 10 okvira, rezultat) bez
+  ijedne komande koja menja senzor;
+- `clean` tek posle isporučenog `observe` izveštaja, jednom po sesiji, 40 s pauze PM-a;
+- `reset` tek posle isporučenog `restart` izveštaja; stop/reset/start se zaista šalju;
+- odbijeni okviri (sva tri < 1, > 1000, NaN, loš CRC) ostaju u sirovom tragu, bez proseka;
+- `cancel`, `timeout`, senzor koji nikad nije spreman, `clean` dok senzor ne meri.
+
 **Testovi ne pokrivaju:**
-- drajvere senzora (dekodiranje okvira na pravim bajtovima);
+- drajvere senzora (dekodiranje okvira na pravim bajtovima i I2C komande na pravom SPS30);
 - Wi-Fi, MQTT, SC i OTA tok;
 - tajming na pravoj ploči.
 
@@ -933,7 +991,7 @@ To može da se proveri samo na hardveru.
 | Lokalni HTTP (8080), setup AP | postoje | ne postoje; config preko USB-a |
 | SEN55 | Stop/Start svakog minuta | neprekidno merenje |
 | SDS011 | budi se za minutno merenje (zagrevanje 3 s), inače spava | 30 s rada u svakom minutu, uzorci posle 15 s zagrevanja |
-| SPS30 dijagnostika | `sps30_diag`, sirovi okviri | nije preneto |
+| SPS30 dijagnostika | `sps30_diag`, sirovi okviri (`/sps30_raw`) | `sps30_diag` od `2026-12-14_02`, isti protokol (razlike: [OTA_KOMANDE.md 6.8](OTA_KOMANDE.md#68-razlike-c-i-micropython)); nema `/sps30_raw` |
 | Razlog reseta | `reset_cause` (1 = uključenje ili brownout) | `reset_reason` precizno + `reset_cause` za kompatibilnost |
 | Mesto zastoja ili pada | RTC oznaka faze (`last_stage`) | core dump, sažetak u boot diag-u (task, PC, backtrace) |
 
@@ -950,9 +1008,9 @@ bazom ne moraju da se menjaju. Promene su značenje `ts` i novo polje `count` u 
 - Nema trajnog buffera, pa se poruke iz vremena prekida gube (svesna odluka).
 - Config se ne može menjati daljinski.
 - Odbijene komande (osim OTA) nemaju odgovor na MQTT-u, samo u serijskom logu.
-- SPS30 dijagnostika i jednokratno čišćenje (`clean`) nisu preneti. Kod Kowalskog je jedno
-  daljinsko čišćenje vratilo PM2.5 sa hiljada na oko 3,5 µg/m³, pa je to prvi kandidat za
-  dopunu.
+- SPS30 dijagnostika i jednokratno čišćenje (`sps30_diag`) postoje od `2026-12-14_02`, ali
+  I2C komande **nisu probane na pravom SPS30**. Pre oslanjanja na njih uraditi `observe` na
+  ploči sa senzorom. Automatsko snimanje sirovih okvira (`/sps30_raw`) nije preneto.
 - Stari config-ovi sa `retain: true` i dalje važe za `minute` i `agg` dok se ne promene.
 - Test povratka na staru verziju (rollback) treba namerno izvesti na lab ploči pre terena.
   Na primer, napravi verziju koja ne šalje boot diag i proveri da se ploča posle oko 10 min
@@ -972,8 +1030,9 @@ bazom ne moraju da se menjaju. Promene su značenje `ts` i novo polje `count` u 
 | `main/wifi_link.*` | Wi-Fi STA, ponovno povezivanje |
 | `main/mqtt_link.*` | MQTT veza, slanje, potvrde, prijem komandi |
 | `main/commands.*` | parsiranje komandi i proveru tokena |
+| `main/sps30_probe.*` | `sps30_diag`: sesija, faze, pravila, JSON izveštaj (bez ESP-IDF zavisnosti, testira se u QEMU-u) |
 | `main/payloads.*` | JSON za `minute` i `agg` |
-| `main/sampler.*` | task merenja, minutni prozor, stanje senzora |
+| `main/sampler.*` | task merenja, minutni prozor, stanje senzora, redovi i izvršavanje `sps30_diag` |
 | `main/sensor_community.*` | task i HTTP POST za SC |
 | `main/ota_update.*` | OTA tok, manifest, probni boot, rollback |
 | `main/diag.*` | boot, periodic i ping dijagnostiku, razlog reseta, core dump |

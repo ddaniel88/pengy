@@ -146,7 +146,7 @@ profile exists for the ESP32-C3, but the C3 is not a target.
 | Task | File | Stack | Priority | Task WDT | Role |
 | --- | --- | --- | --- | --- | --- |
 | `main` | `main.cpp` | 8192 | 1 | yes | Main loop: publishes minutes, aggregates and diagnostics; SC schedule; commands; health; LED. Each iteration takes at most about 200 ms. |
-| `sampler` | `sampler.cpp` | 4096 | 5 | yes | Reads all sensors every `sample_interval_s` (3 s). Emits a `Record` at each minute boundary. |
+| `sampler` | `sampler.cpp` | 6144 (up to `2026-12-14_01`: 4096) | 5 | yes | Reads all sensors every `sample_interval_s` (3 s). Emits a `Record` at each minute boundary. Also runs the SPS30 diagnostics (`sps30_diag`) and builds their report (cJSON), hence the larger stack. |
 | `sc` | `sensor_community.cpp` | 8192 | 3 | no | HTTPS POST to Sensor.Community. It blocks on its queue, and HTTP has a timeout. |
 | `ota` | `ota_update.cpp` | 8192 | 4 | no | Exists only during an update. The main loop limits it to 15 min. |
 | ESP-IDF | — | — | — | no | esp-mqtt (connection, keepalive, reconnect), Wi-Fi, lwIP, SNTP, esp_timer. |
@@ -158,6 +158,8 @@ Queues (FreeRTOS):
 | `minutes` | `Record` | 4 | `sampler` → `main` |
 | `commands` | `CommandMsg` (512 B JSON) | 4 | esp-mqtt event → `main` |
 | SC queue | `Record` | 1 (overwritten) | `main` → `sc` |
+| SPS30 requests | `sps30_diag` action or report delivery result | 4 | `main` → `sampler` |
+| SPS30 reports | `char*` (JSON) | 1 | `sampler` → `main` |
 
 ### 5.3 Data flow
 
@@ -170,7 +172,7 @@ main loop ◀──────────────────────�
   ├─ AverageWindow (10 min, clock-aligned) ──▶ MQTT <base>/<uid>/agg
   └─ AverageWindow (since last SC post) ── every 145 s ──▶ SC queue ──▶ sc task ──▶ HTTPS POST
 
-esp-mqtt ── <base>/<uid>/cmd/# ──▶ "commands" queue ──▶ main ──▶ ping / reboot / OTA task
+esp-mqtt ── <base>/<uid>/cmd/# ──▶ "commands" queue ──▶ main ──▶ ping / reboot / OTA task / sps30_diag → sampler
 ```
 
 ### 5.4 Startup
@@ -206,7 +208,8 @@ for (;;) {
     send_sc_if_due(now);                 // every sc_interval_s (uptime-based)
     send_boot_diag(now);                 // until the broker acknowledges it
     send_periodic_diag(now);             // every periodic_diag_s
-    handle_commands(now);                // ping / reboot / ota
+    handle_commands(now);                // ping / reboot / ota / sps30_diag
+    send_sps30_report(now);              // SPS30 report from the sampler, up to 3 attempts
     ota_trial_tick(boot_delivered_, now);// confirm or roll back a new version
     check_health(now);                   // OTA too long / no MQTT ack -> reboot
     update_led();
@@ -319,9 +322,14 @@ transaction, glitch filter 7 and internal pull-ups enabled.
   4. The first four values are the mass concentrations PM1, PM2.5, PM4 and PM10.
 - Measurement runs continuously. Automatic fan cleaning is performed by the sensor itself,
   on its configured interval.
-- **Not ported from the MicroPython firmware**: `sps30_diag` (observe, restart, reset, clean,
-  cancel), raw-frame capture, and reading the serial number, firmware version, status
-  register and cleaning interval.
+- Since `2026-12-14_02` the driver also has the diagnostic commands (`Sps30Port`): version
+  (0xD100), product (0xD002), serial number (0xD033), auto-cleaning interval (0x8004, read
+  only), status register (0xD206, read only), stop (0x0104), reset (0xD304), start (0x0010)
+  and manual fan cleaning (0x5607). Only `sps30_probe` in the `sampler` task calls them, on
+  the `sps30_diag` command ([9.1](#91-sps30_diag-sps30-diagnostics-and-cleaning)). There is
+  still no RESET at startup, and the auto-cleaning interval is never changed.
+- **Not ported from the MicroPython firmware**: automatic raw-frame capture (`/sps30_raw`)
+  and SPS30 counters in the periodic `diag`.
 
 ### 7.2 SEN55 (`sensors/sen55.cpp`)
 
@@ -413,7 +421,7 @@ reboot" rule are both based on these.
 | --- | --- | --- | --- |
 | `<base>/<uid>/minute` | out | `mqtt_primary.retain` | per-minute average |
 | `<base>/<uid>/agg` | out | `mqtt_primary.retain` | 10-minute aggregate |
-| `<base>/<uid>/diag` | out | no | `kind`: `boot`, `periodic`, `ping` |
+| `<base>/<uid>/diag` | out | no | `kind`: `boot`, `periodic`, `ping`, `sps30_diag` |
 | `<base>/<uid>/ota_status` | out | no | OTA progress |
 | `<base>/<uid>/status` | out | yes | `online` / `offline` (plain text) |
 | `<base>/<uid>/cmd/...` | in | **must not** | commands ([9](#9-commands)) |
@@ -483,6 +491,7 @@ e.g. `…/cmd/ota`. The device ignores:
 | `ping` | no | Immediately publishes a `diag` with `kind: "ping"`. |
 | `reboot` | yes | Restarts the device after 2 s. |
 | `ota` | yes, and `security.ota_enabled` | Starts OTA ([10](#10-ota-update)). |
+| `sps30_diag` | yes, and `security.ota_enabled` | SPS30 diagnostics and service actions, including remote cleaning ([9.1](#91-sps30_diag-sps30-diagnostics-and-cleaning)). Since `2026-12-14_02`. |
 
 ```json
 {"op":"ota","token":"<security.ota_token>","request_id":"ota-2026-11-27-01"}
@@ -493,7 +502,48 @@ e.g. `…/cmd/ota`. The device ignores:
 - `request_id` is reduced to `[A-Za-z0-9._:-]`, at most 40 characters. It is echoed in the
   `ota_status` messages.
 - A rejected command (wrong token, unknown `op`, invalid JSON) is only reported in the serial
-  log. Only a rejected OTA gets an MQTT reply (`ota_status: rejected`).
+  log. Only a rejected OTA (`ota_status: rejected`) and an `sps30_diag` action that is not
+  allowed at that moment (`outcome: "refused"`) get an MQTT reply.
+
+### 9.1 `sps30_diag`: SPS30 diagnostics and cleaning
+
+Same message, same rules and same report as the MicroPython firmware, so the
+`c3_mini/tools/rico_mqtt.py` tool works too. Full description of the fields and the report:
+[OTA_KOMANDE.md, section 6](OTA_KOMANDE.md#6-komanda-sps30_diag) (in Serbian).
+
+```json
+{"op":"sps30_diag","token":"<security.ota_token>","action":"observe","test_id":"kow-20261214","seq":1765700000}
+```
+
+| Action | What it does | When it is allowed |
+| --- | --- | --- |
+| `observe` | Reads version, product, serial, auto-cleaning interval and status register, then up to 10 frames. Does not change the sensor state. | no phase running, no cleaning in progress, no unsent report; starts a new session (`test_id`) |
+| `restart` | Stop → Start (30 s settling) → frames | same session, `observe` report delivered, once per session |
+| `reset` | Sensor reset → Start (30 s) → frames | as `restart`, plus a delivered `restart` report |
+| `clean` | Manual fan cleaning (0x5607, once, no retry) → 40 s cleaning and settling → frames | as `restart`; the sensor must be measuring, otherwise `command_failed` |
+| `cancel` | Ends the running phase (`outcome: "cancelled"`) | same session and a phase is running |
+
+Flow in the code:
+
+1. `commands.cpp` checks token, `ota_enabled`, action, `test_id` (1–40) and `seq`
+   (0 < seq < 2147483647).
+2. `main.cpp` checks that SPS30 is in `device.sensors` and the queue has room; `seq` must be
+   **strictly greater** than the last one in NVS (`pengy_sps30`/`seq`). The new `seq` is
+   written **before** the action is forwarded, so a command is never repeated after a
+   restart. If NVS is unavailable, the command is refused.
+3. `sampler` receives the request through a queue and runs `Sps30Probe` (`sps30_probe.cpp`).
+   The probe advances one step per sampler cycle (3 s), with a limit of 120 s (`clean`: 180 s).
+4. While a phase runs, and for 40 s after the cleaning command, the sampler does not read the
+   SPS30 for the minute. PM of that minute is missing; meteo is sent normally. Zero or an old
+   value is never written.
+5. The report (`{"device","ts","fw","kind":"sps30_diag","sensor_diagnostics":{"Sps30Sensor":{…}}}`)
+   is published on `diag` by the main loop. It counts as delivered only when the broker
+   acknowledges it (PUBACK); otherwise it is retried every 30 s, at most 3 times.
+6. Frames rejected by the PM rule (outside 0..1000, NaN, PM1/PM2.5/PM10 all < 1) stay in
+   `raw_pm` and `raw_all` with `accepted: false`. `result` exists only if no frame of the
+   phase was rejected.
+7. After `restart`/`reset` the probe starts the measurement itself. If that fails, the
+   sampler retries after at most 30 s.
 
 ## 10. OTA update
 
@@ -650,7 +700,7 @@ All `diag` messages go to `<base>/<uid>/diag` without retain.
 | `device` | device uid |
 | `ts` | epoch seconds, only if the clock is set |
 | `fw` | firmware version |
-| `kind` | `boot`, `periodic` or `ping` |
+| `kind` | `boot`, `periodic`, `ping` or `sps30_diag` (SPS30 diagnostic report, [9.1](#91-sps30_diag-sps30-diagnostics-and-cleaning)) |
 | `uptime_ms` | uptime in ms |
 | `heap_free`, `heap_min_free` | free heap now and the minimum since boot |
 | `heap_internal_free`, `heap_internal_largest` | free internal RAM and the largest free block |
@@ -903,7 +953,8 @@ ESP32 emulator**, with no board:
 QEMU is installed once: `python $env:IDF_PATH\tools\idf_tools.py install qemu-xtensa`. The
 same test app can also run on a board: `cd test; idf.py -p COMx flash monitor`.
 
-There are 31 tests (2026-11-26: 27/27 passed; after the PM < 1 rule, 2026-12-14: see README).
+There are 37 tests (2026-11-26: 27/27 passed; 2026-12-14 after the PM < 1 rule 31/31, and
+after `sps30_diag` 37/37).
 
 `test_logic.cpp`, 19 tests:
 - trimmed mean: constant input, one outlier, two values not trimmed;
@@ -927,8 +978,17 @@ There are 31 tests (2026-11-26: 27/27 passed; after the PM < 1 rule, 2026-12-14:
   cleaning, OTA disabled or empty token, invalid JSON;
 - exact JSON of `minute` and `agg` messages; a minute without data is not sent.
 
+`test_sps30.cpp`, 6 tests (fake SPS30, no I2C):
+- `sps30_diag` parsing: token, `ota_enabled`, action, `test_id`, `seq` limits;
+- the `observe` report (version, serial, interval, status, 10 frames, result) without any
+  command that changes the sensor;
+- `clean` only after a delivered `observe` report, once per session, 40 s PM pause;
+- `reset` only after a delivered `restart` report; stop/reset/start are really sent;
+- rejected frames (all three < 1, > 1000, NaN, bad CRC) stay in the raw trace, no average;
+- `cancel`, `timeout`, a sensor that is never ready, `clean` while the sensor is not measuring.
+
 **The tests do not cover:**
-- sensor drivers (frame decoding on real bytes);
+- sensor drivers (frame decoding on real bytes and I2C commands on a real SPS30);
 - the Wi-Fi, MQTT, SC and OTA flows;
 - timing on a real board.
 
@@ -954,7 +1014,7 @@ These can only be checked on hardware.
 | Local HTTP (8080), setup AP | present | absent; config over USB |
 | SEN55 | Stop/Start every minute | continuous measurement |
 | SDS011 | woken for the per-minute measurement (3 s warm-up), otherwise asleep | 30 s running in every minute, samples after 15 s warm-up |
-| SPS30 diagnostics | `sps30_diag`, raw frames | not ported |
+| SPS30 diagnostics | `sps30_diag`, raw frames (`/sps30_raw`) | `sps30_diag` since `2026-12-14_02`, same protocol (differences: [OTA_KOMANDE.md 6.8](OTA_KOMANDE.md#68-razlike-c-i-micropython)); no `/sps30_raw` |
 | Reset reason | `reset_cause` (1 = power-on or brownout) | precise `reset_reason` + `reset_cause` for compatibility |
 | Where it hung or crashed | RTC stage marker (`last_stage`) | core dump, summary in boot diag (task, PC, backtrace) |
 
@@ -974,9 +1034,9 @@ in `agg`.
   deliberate choice).
 - The config cannot be changed remotely.
 - Rejected commands (other than OTA) get no MQTT reply, only a serial log line.
-- SPS30 diagnostics and the one-off `clean` were not ported. On Kowalski, a single remote
-  cleaning brought PM2.5 down from thousands to about 3.5 µg/m³, so this is the first
-  candidate to add.
+- SPS30 diagnostics and the one-off cleaning (`sps30_diag`) exist since `2026-12-14_02`, but
+  the I2C commands **have not been tried on a real SPS30**. Run `observe` on a board with the
+  sensor before relying on them. Automatic raw-frame capture (`/sps30_raw`) is not ported.
 - Old configs with `retain: true` still apply to `minute` and `agg` until changed.
 - A deliberate rollback test must be done on the lab board before any field device. For
   example, build a version that does not send the boot diag and check that the board returns
@@ -996,8 +1056,9 @@ in `agg`.
 | `main/wifi_link.*` | Wi-Fi STA and reconnection |
 | `main/mqtt_link.*` | MQTT connection, publishing, acknowledgements, command reception |
 | `main/commands.*` | command parsing and token check |
+| `main/sps30_probe.*` | `sps30_diag`: session, phases, rules, JSON report (no ESP-IDF dependency, tested in QEMU) |
 | `main/payloads.*` | JSON for `minute` and `agg` |
-| `main/sampler.*` | measurement task, minute window, sensor status |
+| `main/sampler.*` | measurement task, minute window, sensor status, queues and execution of `sps30_diag` |
 | `main/sensor_community.*` | SC task and HTTP POST |
 | `main/ota_update.*` | OTA flow, manifest, trial boot, rollback |
 | `main/diag.*` | boot, periodic and ping diagnostics, reset reason, core dump |

@@ -32,6 +32,7 @@ Detaljna dokumentacija:
 | OTA | Cela slika firmware-a, A/B particije. Nova verzija se potvrđuje tek kad broker primi njenu boot poruku; inače bootloader vraća staru. |
 | Oporavak | Task watchdog 60 s (sa core dump-om). Nema potvrđene MQTT poruke 30 min → restart. |
 | Dijagnostika | Boot: tačan razlog reseta (`brownout` ≠ `power_on`), sažetak pada iz core dump-a. Periodično: memorija, RSSI, brojači, stanje senzora. |
+| SPS30 dijagnostika i čišćenje | Od `2026-12-14_02`: MQTT komanda `sps30_diag` (`observe`, `restart`, `reset`, `clean`, `cancel`), ista poruka i isti izveštaj na `diag` kao u MicroPython-u, pa radi i `c3_mini/tools/rico_mqtt.py`. `clean` = daljinsko čišćenje ventilatora (0x5607), dozvoljeno tek posle isporučenog `observe` izveštaja iste sesije. Proba radi u tasku `sampler`; dok traje (i 40 s posle čišćenja) SPS30 PM izostaje iz minuta, meteo ostaje. Detalji: [OTA_KOMANDE.md](docs/OTA_KOMANDE.md#6-komanda-sps30_diag). |
 | LED | WS2812 na ploči (S3: GPIO 48). Boje i noćno prigušenje kao ranije. Devkit nema RGB LED (pin -1). |
 
 ### Razlike u odnosu na MicroPython verziju
@@ -45,7 +46,8 @@ Detaljna dokumentacija:
 - `reboot` traži token; `ping` odgovara `diag` porukom (`kind: "ping"`).
 - SEN55 meri neprekidno (bez Stop/Start svakog minuta) i ne vraća staro merenje kao novo.
 - SDS011 radi 30 s u svakom minutu (prvih 15 s zagrevanje), ostalo spava (`device.sds011_duty`).
-- Nema SPS30 istraživačkih alata (`sps30_diag` observe/clean, raw capture).
+- `sps30_diag` postoji od `2026-12-14_02` (isti protokol); razlike su navedene u [OTA_KOMANDE.md](docs/OTA_KOMANDE.md#68-razlike-c-i-micropython).
+  Nema automatskog snimanja sirovih okvira (`/sps30_raw`, Kowalski capture) ni SPS30 brojača u periodičnom `diag`-u.
 
 ## Struktura
 
@@ -167,10 +169,10 @@ bolje privremeno zakomentarisati `send_boot_diag`), pošalji OTA i proveri da se
 | --- | --- | --- |
 | `<base>/<uid>/minute` | izlaz | `{"device","ts","data":{...}}` |
 | `<base>/<uid>/agg` | izlaz | `{"device","ts","minutes","count","data":{...}}` |
-| `<base>/<uid>/diag` | izlaz | `kind`: `boot`, `periodic`, `ping` |
+| `<base>/<uid>/diag` | izlaz | `kind`: `boot`, `periodic`, `ping`, `sps30_diag` (izveštaj u `sensor_diagnostics.Sps30Sensor`) |
 | `<base>/<uid>/ota_status` | izlaz | `status`, `request_id`, `detail`, `fw` |
 | `<base>/<uid>/status` | izlaz | `online` / `offline` (retained, LWT) |
-| `<base>/<uid>/cmd/...` | ulaz | `{"op":"ota"|"reboot"|"ping", "token", "request_id"}` |
+| `<base>/<uid>/cmd/...` | ulaz | `{"op":"ota"|"reboot"|"ping", "token", "request_id"}`; `{"op":"sps30_diag","token","action","test_id","seq"}` |
 
 Boot `diag` ima i `reset_cause` sa istim brojevima kao MicroPython (1 uključenje/brownout,
 3 watchdog, 5 softver/pad), da stari upiti nad bazom rade; precizan razlog je u `reset_reason`.
@@ -198,7 +200,8 @@ i na ploču: `cd test; idf.py -p COMx flash monitor`.
 | 2026-11-26 | Komentari prevedeni na engleski, zagrade na svim `if`/`for`/`while` telima | Kod se token po token poklapa sa prethodnim, osim dodatih zagrada (mehanička provera); promenjena samo jedna log poruka. Ponovni build obe ploče bez upozorenja, iste veličine slika; 27/27 testova u QEMU-u |
 | 2026-12-09 | `build.ps1` sa novim `-Erase`/`-Baud`/`-AppOnly` (erase-otadata), `ports.ps1`, `*.cmd` omotači | Build obe ploče preko `.ps1` i `.cmd` prolazi; provere parametara (`-Erase` bez `-Flash`, bez `-Port`) rade. **Upis na ploču ovim skriptama nije proban** (ploča nije bila priključena) |
 | 2026-12-14 | PM < 1 pravilo (`2026-12-14_01`) u `MinuteWindow::add()`; 4 nova Unity testa, test nula sada ima PM10 = 1 | ESP-IDF v5.5.6 (EIM): `tools/build.ps1 -Target esp32s3` prolazi, `pengy_c.bin` 1 075 120 B (74 % app particije slobodno), `minute_window.cpp` bez upozorenja; **31/31 testova u QEMU-u**. Upis na ploču nije rađen |
-| — | Rad na pravoj ploči (Wi-Fi, TLS, senzori, SC, OTA, rollback) | **Nije provereno** |
+| 2026-12-14 | `sps30_diag` (`2026-12-14_02`): `main/sps30_probe.*`, SPS30 komande u drajveru, red ka `sampler`-u, `seq` u NVS-u, slanje izveštaja sa potvrdom brokera; 6 novih Unity testova (lažni senzor) | Build `esp32s3` (1 084 784 B, 74 % slobodno) i `esp32` (44 % slobodno) bez upozorenja; **37/37 testova u QEMU-u**. I2C komande (verzija, serijski broj, status, stop, reset, start, čišćenje) **nisu probane na pravom SPS30** |
+| — | Rad na pravoj ploči (Wi-Fi, TLS, senzori, SC, OTA, rollback, `sps30_diag`) | **Nije provereno** |
 
 Ovaj fajl je mesto za dalje beleške o C++ verziji; `../c3_mini` se ne menja.
 

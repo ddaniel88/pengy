@@ -7,16 +7,21 @@
 //   ota       only while an update is in progress (ota_update.cpp)
 //   esp-mqtt  broker connection, keepalive, reconnecting (ESP-IDF)
 //
+// SPS30 diagnostics ("sps30_diag"): the command is checked here (seq in NVS), the probe
+// runs in the sampler task, the report is sent here on diag (max. 3 attempts, 30 s apart).
+//
 // Recovery rule: no confirmed MQTT message for N minutes -> restart.
 // Stall of any monitored task -> task watchdog -> core dump -> restart.
 
 #include <string>
 
 #include "app_config.h"
+#include "cJSON.h"
 #include "board.h"
 #include "clock.h"
 #include "commands.h"
 #include "diag.h"
+#include "esp_app_desc.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -29,6 +34,7 @@
 #include "logic/aqi.h"
 #include "logic/average_window.h"
 #include "mqtt_link.h"
+#include "nvs.h"
 #include "nvs_flash.h"
 #include "ota_update.h"
 #include "payloads.h"
@@ -42,6 +48,29 @@ const char* TAG = "main";
 constexpr uint32_t kOtaMaxSeconds = 15 * 60;
 constexpr uint32_t kBootDiagWaitForClockS = 90;
 constexpr uint32_t kBootDiagRetryS = 30;
+constexpr uint32_t kSps30ReportRetryS = 30;
+constexpr int kSps30ReportAttempts = 3;
+const char* kSps30Nvs = "pengy_sps30";
+
+// sps30_diag seq must be strictly greater than the last accepted one. It is stored in NVS
+// BEFORE the action is queued, so a command is never repeated after a restart.
+// A damaged/unavailable NVS refuses the command (fail closed), as in MicroPython.
+bool sps30_seq_accept(int32_t seq)
+{
+    nvs_handle_t h;
+    if (nvs_open(kSps30Nvs, NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
+    int32_t last = 0;
+    const esp_err_t err = nvs_get_i32(h, "seq", &last);
+    bool ok = err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND;
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        last = 0;
+    }
+    ok = ok && seq > last && nvs_set_i32(h, "seq", seq) == ESP_OK && nvs_commit(h) == ESP_OK;
+    nvs_close(h);
+    return ok;
+}
 
 class App {
 public:
@@ -68,6 +97,7 @@ public:
             send_boot_diag(now);
             send_periodic_diag(now);
             handle_commands(now);
+            send_sps30_report(now);
             ota_trial_tick(boot_delivered_, now);
             check_health(now);
             update_led();
@@ -193,6 +223,9 @@ private:
             case CommandOp::Ota:
                 ota_request(cfg_.ota_manifest_url, c.request_id);
                 break;
+            case CommandOp::Sps30Diag:
+                handle_sps30(c.sps30);
+                break;
             case CommandOp::None:
                 ESP_LOGW(TAG, "command rejected: %s", c.rejected.c_str());
                 break;
@@ -201,6 +234,83 @@ private:
         if (reboot_at_ != 0 && now >= reboot_at_) {
             esp_restart();
         }
+    }
+
+    void handle_sps30(const Sps30Request& r)
+    {
+        // These checks do not consume the seq (as in MicroPython).
+        if (!sampler_has_sps30()) {
+            ESP_LOGW(TAG, "sps30_diag rejected: no sps30 in device.sensors");
+            return;
+        }
+        if (!sampler_sps30_can_queue()) {
+            ESP_LOGW(TAG, "sps30_diag rejected: previous request not taken yet");
+            return;
+        }
+        if (!sps30_seq_accept(r.seq)) {
+            ESP_LOGW(TAG, "sps30_diag rejected: seq %ld not greater than the last one (or NVS error)",
+                     static_cast<long>(r.seq));
+            return;
+        }
+        sampler_sps30_request(r);
+    }
+
+    // {"device","ts","fw","kind":"sps30_diag","sensor_diagnostics":{"Sps30Sensor":{...}}}
+    std::string wrap_sps30_report(const std::string& report)
+    {
+        cJSON* root = cJSON_CreateObject();
+        cJSON_AddStringToObject(root, "device", cfg_.uid.c_str());
+        if (clock_is_set()) {
+            cJSON_AddNumberToObject(root, "ts", static_cast<double>(clock_now()));
+        }
+        cJSON_AddStringToObject(root, "fw", esp_app_get_description()->version);
+        cJSON_AddStringToObject(root, "kind", "sps30_diag");
+        cJSON* sd = cJSON_AddObjectToObject(root, "sensor_diagnostics");
+        cJSON_AddItemToObject(sd, "Sps30Sensor", cJSON_CreateRaw(report.c_str()));
+        std::string out;
+        char* text = cJSON_PrintUnformatted(root);
+        if (text != nullptr) {
+            out = text;
+            cJSON_free(text);
+        }
+        cJSON_Delete(root);
+        return out;
+    }
+
+    void send_sps30_report(uint32_t now)
+    {
+        if (sps30_report_.empty()) {
+            std::string report;
+            if (!sampler_sps30_take_report(report)) {
+                return;
+            }
+            sps30_report_ = wrap_sps30_report(report);
+            if (sps30_report_.empty()) {
+                sampler_sps30_delivered(false);
+                return;
+            }
+            sps30_attempts_ = 0;
+            sps30_msg_id_ = -1;
+            sps30_next_try_ = now;
+        }
+        // Delivered = acknowledged by the broker (QoS 1).
+        if (sps30_msg_id_ > 0 && mqtt_acked(sps30_msg_id_)) {
+            sampler_sps30_delivered(true);
+            sps30_report_.clear();
+            return;
+        }
+        if (now < sps30_next_try_) {
+            return;
+        }
+        if (sps30_attempts_ >= kSps30ReportAttempts) {
+            ESP_LOGW(TAG, "sps30_diag report not delivered, dropped");
+            sampler_sps30_delivered(false);
+            sps30_report_.clear();
+            return;
+        }
+        sps30_msg_id_ = mqtt_publish("diag", sps30_report_.c_str(), false);
+        ++sps30_attempts_;
+        sps30_next_try_ = now + kSps30ReportRetryS;
     }
 
     void check_health(uint32_t now)
@@ -247,6 +357,11 @@ private:
     bool boot_delivered_ = false;
     uint32_t boot_next_try_ = 0;
     uint32_t reboot_at_ = 0;
+
+    std::string sps30_report_;
+    int sps30_attempts_ = 0;
+    int sps30_msg_id_ = -1;
+    uint32_t sps30_next_try_ = 0;
 };
 
 void init_nvs()

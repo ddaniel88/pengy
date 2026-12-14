@@ -23,6 +23,7 @@ Oznake:
 - [ ] **A4** 🔒 Namerni rollback na lab ploči (dva scenarija)
 - [ ] **A5** 🔧 Prijava rollback-a (`ota_status: rolled_back`)
 - [ ] **A6** 🔧 SPS30: daljinsko čišćenje, status u boot diag-u, test dekodiranja
+  (delimično 2026-12-14: `sps30_diag` sa čišćenjem i statusom na zahtev; ostalo otvoreno)
 - [ ] **A7** 🧭 Ploča sa pravim SPS30 + BME280, paralelno sa Python uređajem
 - [ ] **A8** Potvrditi jedinicu pritiska za Sensor.Community (hPa ili Pa)
 - [ ] **A9** 🔧 Postupak prelaska terenskog uređaja i povratka na MicroPython
@@ -132,6 +133,15 @@ Oznake:
 - **Fajlovi:** `main/ota_update.*`, `main/diag.cpp`, `main/main.cpp`.
 
 ### A6. SPS30: čišćenje, status i test dekodiranja 🔧
+
+> **Stanje 2026-12-14 (`2026-12-14_02`):** umesto zasebne `sps30_clean` komande prenesena je
+> MicroPython komanda `sps30_diag` (`observe`, `restart`, `reset`, `clean`, `cancel`), sa
+> istom porukom i istim izveštajem, da isti alat i isti postupak rade za obe verzije.
+> Čišćenje (0x5607 jednom), 40 s pauze PM-a, I2C samo u `sampler`-u, status registar,
+> serijski broj, verzija i interval (samo čitanje) su urađeni i pokriveni Unity testovima
+> sa lažnim senzorom ([OTA_KOMANDE.md, odeljak 6](OTA_KOMANDE.md#6-komanda-sps30_diag)).
+> **Otvoreno:** status u boot diag-u (sada samo na zahtev, `observe`), test dekodiranja na
+> fixture-u i okviru sa Kowalskog, i provera I2C komandi na pravom SPS30 (A7).
 
 - **Zašto:** kod Kowalskog je jedno daljinsko čišćenje vratilo PM2.5 sa hiljada na oko
   3,5 µg/m³. C++ verzija to još ne može.
