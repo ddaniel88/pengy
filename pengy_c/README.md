@@ -6,9 +6,10 @@ Nastala 2026-11-26 na osnovu analize u
 MicroPython projekat u `../c3_mini` nije menjan.
 
 > **Status:** kompajlira se za obe ploče (ESP-IDF 5.5.6), testovi logike prolaze u
-> QEMU emulatoru, start bez konfiguracije proveren u QEMU-u. **Nije još pokrenuto na
-> pravoj ploči**: Wi-Fi, TLS ka HiveMQ-u, senzori, Sensor.Community i OTA tek treba
-> proveriti na lab ploči pre bilo kog terenskog uređaja.
+> QEMU emulatoru, start bez konfiguracije proveren u QEMU-u. **Od 2026-12-14 radi na
+> pravoj ploči** (Rico, ESP32-S3 N16R8, ~85 min): Wi-Fi, TLS ka HiveMQ-u, SPS30,
+> Sensor.Community, `ping` i `sps30_diag observe` provereni. **OTA i rollback još nisu
+> provereni** na ploči; videti Dnevnik provera.
 
 Detaljna dokumentacija:
 - [docs/UPUTSTVO_BUILD_I_UPIS.md](docs/UPUTSTVO_BUILD_I_UPIS.md): build i upis na ploču korak po korak, za početnike (pojmovi, svaki korak, greške). Za MicroPython: [../c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md](../c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md)
@@ -201,7 +202,11 @@ i na ploču: `cd test; idf.py -p COMx flash monitor`.
 | 2026-12-09 | `build.ps1` sa novim `-Erase`/`-Baud`/`-AppOnly` (erase-otadata), `ports.ps1`, `*.cmd` omotači | Build obe ploče preko `.ps1` i `.cmd` prolazi; provere parametara (`-Erase` bez `-Flash`, bez `-Port`) rade. **Upis na ploču ovim skriptama nije proban** (ploča nije bila priključena) |
 | 2026-12-14 | PM < 1 pravilo (`2026-12-14_01`) u `MinuteWindow::add()`; 4 nova Unity testa, test nula sada ima PM10 = 1 | ESP-IDF v5.5.6 (EIM): `tools/build.ps1 -Target esp32s3` prolazi, `pengy_c.bin` 1 075 120 B (74 % app particije slobodno), `minute_window.cpp` bez upozorenja; **31/31 testova u QEMU-u**. Upis na ploču nije rađen |
 | 2026-12-14 | `sps30_diag` (`2026-12-14_02`): `main/sps30_probe.*`, SPS30 komande u drajveru, red ka `sampler`-u, `seq` u NVS-u, slanje izveštaja sa potvrdom brokera; 6 novih Unity testova (lažni senzor) | Build `esp32s3` (1 084 784 B, 74 % slobodno) i `esp32` (44 % slobodno) bez upozorenja; **37/37 testova u QEMU-u**. I2C komande (verzija, serijski broj, status, stop, reset, start, čišćenje) **nisu probane na pravom SPS30** |
-| — | Rad na pravoj ploči (Wi-Fi, TLS, senzori, SC, OTA, rollback, `sps30_diag`) | **Nije provereno** |
+| 2026-12-14 | **Prva prava ploča**: Rico (`pengy-wifi-rico-3e42`, ESP32-S3 N16R8, 16 MB flash / 8 MB PSRAM, CH343 na COM11), USB upis `2026-12-14_02` posle `erase-flash`; config iz MicroPython bekapa (`c3_mini/deploy/backup_COM11_rico_config_2026-12-14/`) uz novi Wi-Fi i `ota.manifest_url`. Napajanje sa USB-a računara, ploča na stolu | ~85 min (60 + 23 min, između dva namerna restarta): **0 padova, 0 brownout-a, 0 Wi-Fi/MQTT prekida**; minuti 81/81 na brokeru bez rupa (osim 2 minuta namernih restarta), `agg` 8/8, Sensor.Community 33/33 HTTP 201; interni heap stabilan (177 935 B na 5 uzastopnih periodičnih `diag`), SPS30 ~1600 čitanja / 0 grešaka; boot `diag` (`reset_reason`, `ota_0`, `valid`) i periodični `diag` stižu u `RawMqttMessages`; posle restarta MQTT za ~21 s, na brokeru LWT `offline` pa retained `online` |
+| 2026-12-14 | Rico: komande preko brokera | `ping` → `diag kind=ping` za ~1 s. `sps30_diag observe` **na pravom SPS30**: firmware senzora 2.2, serijski broj, `status_before/after` raw 0, 10/10 okvira, 0 CRC grešaka; minut tokom probe poslat sa 10 umesto 20 uzoraka (kako je predviđeno). `restart`/`reset`/`clean` nisu probani |
+| 2026-12-14 | Rico: BME280 na SDA 4 / SCL 5 | `bme280 begin: no response` na 0x76 i (privremenim configom) na 0x77, a SPS30 na istoj magistrali radi → **kvar hardvera** (modul/lem/kontakt); u bazi temperatura nestaje 14–15.11 još pod MicroPython-om. Firmware ponavlja `begin` na 30 s bez posledica; minuti idu samo sa PM-om |
+| 2026-12-14 | Rico: zapažanja | S3 i reset preko EN pina prijavljuje kao `power_on` (`power_on` ≠ obavezno nestanak struje; brownout je poseban razlog). Backend upisuje i `cmd` poruke (sa tokenom) u `RawMqttMessages` i odbacuje ponovljene iste `status` poruke. Logovi: `c3_mini/deploy/rico-cpp-test-2026-12-14/` (nije u Git-u) |
+| — | OTA, rollback, `sps30_diag restart/reset/clean`, rad na terenskom napajanju | **Nije provereno** |
 
 Ovaj fajl je mesto za dalje beleške o C++ verziji; `../c3_mini` se ne menja.
 
