@@ -283,7 +283,11 @@ javnog URL-a sa `ota_send.py`). Posebna skripta za commit nije pravljena.
   `RawMqttMessages` upisuje i komande, zajedno sa `ota_token` (17 redova od 12.11).
 - Predlog: ne pretplaćivati se na `.../cmd`, ili bar ne čuvati polje `token`; postojeće redove
   obrisati tek posle rotacije tokena (D1).
-- To je izmena u `pengy-backend`, van ovog repozitorijuma.
+- 2026-12-14: preskakanje komandi (topic sa nivoom `cmd`) dodato u oba pisca u bazu:
+  `pengy-mini-backend` (`6c845fc`, testovi 68/68 u QEMU-u) i `pengy-backend` (`26e490e`,
+  `dotnet test` 184/184). **Još ne važi u produkciji**: produkciju puni C3 mini backend, koji
+  treba ponovo upisati (build + flash). Do tada se komande i dalje čuvaju.
+- Ostaje: flash C3 pločice; posle promene tokena (D1) obrisati stare `cmd` redove ručnim SQL-om.
 
 ### C5. Ponovljeni `status` 🧭
 
@@ -339,3 +343,4 @@ uz tvoje odobrenje:
 | 2026-12-14 | A6 | `sps30_diag` `observe`/`restart`/`reset`/`clean`/`cancel` na pravom SPS30 | sve `complete` (odnosno `cancelled`), 0 CRC grešaka, status 0 |
 | 2026-12-14 | C1, C3 | `tools/ota_send.py` i [UPUTSTVO_OTA.md](UPUTSTVO_OTA.md) | alat proveren na Ricu (provera, slanje, praćenje, 404) |
 | 2026-12-14 | C4, C5 | Čitanje produkcione baze | `cmd` sa tokenom se čuva; isti `status` se ne upisuje ponovo |
+| 2026-12-14 | C4 | Preskakanje `cmd` poruka u `pengy-mini-backend` i `pengy-backend` | testovi prolaze (68/68 QEMU, 184/184); C3 pločica **nije** ponovo upisana |
