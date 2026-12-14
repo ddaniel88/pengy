@@ -360,7 +360,10 @@ Na uređaju: `"ota": {"manifest_url": "https://.../pengy_c/releases/{chip}/manif
 - **Bez potvrde za 600 s (10 min):** slika se označava kao nevažeća, uređaj se
   restartuje i bootloader vraća prethodnu verziju.
 - **Pad ili zaglavljivanje pre potvrde:** posle reseta bootloader takođe vraća
-  prethodnu verziju.
+  prethodnu verziju (provereno 2026-12-14: slika sa `abort()` na početku `app_main`
+  pala je za ~1 s, bootloader je odmah pokrenuo staru, bez petlje restarta; stara je
+  poslala boot `diag` sa `crash` i `ota_last_invalid`, pa `rolled_back`). Adrese iz
+  `crash` tada pripadaju **odbijenoj** verziji; dekodirati ih `.elf`-om te verzije.
 - **Prijava povratka (od `2026-12-14_05`):** `request_id` i nova verzija se u NVS upisuju
   neposredno pre restarta u novu sliku, a brišu se kad se ona potvrdi. Ako boot koji
   **nije** probni i dalje nađe taj zapis, nova slika se nikad nije potvrdila (istekao rok

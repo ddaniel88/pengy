@@ -23,8 +23,8 @@ Oznake:
   (2026-12-14: Rico ~85 min bez greške; dugo posmatranje i testovi prekida otvoreni)
 - [x] **A3** 🧭🔒 Odluka gde se objavljuju OTA izdanja, pa normalan OTA na lab ploči
   (2026-12-14: `pengy_c/releases/` na `develop`, repozitorijum javan; OTA na Ricu `confirmed`)
-- [ ] **A4** 🔒 Namerni rollback na lab ploči (dva scenarija)
-  (2026-12-14: scenario 1 dva puta uspešno na Ricu; scenario 2, pad pri startu, otvoren)
+- [x] **A4** 🔒 Namerni rollback na lab ploči (dva scenarija)
+  (2026-12-14 na Ricu: scenario 1 dva puta, scenario 2 sa `_07`; oba uspešna)
 - [x] **A5** 🔧 Prijava rollback-a (`ota_status: rolled_back`)
   (2026-12-14, `2026-12-14_05`; provereno na Ricu)
 - [ ] **A6** 🔧 SPS30: daljinsko čišćenje, status u boot diag-u, test dekodiranja
@@ -308,5 +308,6 @@ uz tvoje odobrenje:
 | 2026-12-14 | A1, A2 | Rico (S3 N16R8, COM11): bekap configa, `erase-flash`, USB upis `2026-12-14_02`, ~85 min rada | 0 padova/brownout-a/prekida, minuti i `agg` bez rupa, SC 33/33; BME280 ne odgovara (hardver) |
 | 2026-12-14 | A3 | OTA preko `pengy_c/releases/` na `develop`: dok je repozitorijum bio privatan `manifest_http_404`; posle `_02` → `_03` | `confirmed`; ponovni zahtev `up_to_date` |
 | 2026-12-14 | A4 (scenario 1) | `_04`, pa `_06` bez boot diag-a | oba puta povratak posle 601 s |
+| 2026-12-14 | A4 (scenario 2) | `_07` sa `abort()` na početku `app_main` | pad za ~1 s, bootloader odmah vraća `_05` (bez petlje); boot diag sa `crash` i `ota_last_invalid`, pa `rolled_back` |
 | 2026-12-14 | A5 | `rolled_back` + `ota_last_invalid` (`_05`) | stiže 1 s posle boot diag-a, ne ponavlja se posle restarta |
 | 2026-12-14 | A6 | `sps30_diag` `observe`/`restart`/`reset`/`clean`/`cancel` na pravom SPS30 | sve `complete` (odnosno `cancelled`), 0 CRC grešaka, status 0 |

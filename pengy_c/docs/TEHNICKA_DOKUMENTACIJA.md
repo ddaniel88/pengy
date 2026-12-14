@@ -719,7 +719,12 @@ ponovo.
 
 Adrese iz `crash.backtrace` prevode se u funkcije i linije alatom
 `xtensa-esp32s3-elf-addr2line -e build-esp32s3/pengy_c.elf <adrese>`. Za ESP32 se koristi
-`xtensa-esp32-elf-addr2line`. Potreban je `.elf` **iste** verzije.
+`xtensa-esp32-elf-addr2line`. Potreban je `.elf` **iste** verzije, i to verzije koja je
+pala. Posle povratka (`ota_status: rolled_back`, `ota_last_invalid` u boot diag-u) core dump
+je od **odbijene** verzije (`ota_last_invalid` / `detail`), a ne od `fw` koja ga prijavljuje.
+Sa `.elf` pogrešne verzije adrese daju besmislena mesta (provereno 2026-12-14: pad
+`_07` u `app_main` je sa `.elf` verzije `_05` izgledao kao `uart_module_disable`). Zato
+`.elf` svakog izdanja treba sačuvati.
 
 ## 13. LED
 

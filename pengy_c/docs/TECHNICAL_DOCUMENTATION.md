@@ -741,7 +741,12 @@ crash is not reported again.
 
 Addresses in `crash.backtrace` are resolved to functions and lines with
 `xtensa-esp32s3-elf-addr2line -e build-esp32s3/pengy_c.elf <addresses>`. For the ESP32, use
-`xtensa-esp32-elf-addr2line`. The `.elf` must be from the **same** version.
+`xtensa-esp32-elf-addr2line`. The `.elf` must be from the **same** version, namely the one
+that crashed. After a rollback (`ota_status: rolled_back`, `ota_last_invalid` in the boot
+diag) the core dump comes from the **rejected** version (`ota_last_invalid` / `detail`), not
+from the `fw` that reports it. With the wrong `.elf` the addresses point to nonsense
+(checked 2026-12-14: the `_07` crash in `app_main` looked like `uart_module_disable` with
+the `_05` `.elf`). Keep the `.elf` of every release.
 
 ## 13. LED
 
