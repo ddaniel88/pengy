@@ -1,13 +1,16 @@
 # Pengy — tehnička dokumentacija
 
-Stanje: 2026-11-26, firmware `2026-11-26_01`. English version: [TECHNICAL_DOCUMENTATION.md](TECHNICAL_DOCUMENTATION.md).
+Stanje: 2026-12-14, firmware `2026-12-14_05`. English version: [TECHNICAL_DOCUMENTATION.md](TECHNICAL_DOCUMENTATION.md).
 Dijagrami (Mermaid): [DIJAGRAMI.md](DIJAGRAMI.md).
 
-> **Važno o statusu.** C++ firmware (`pengy_c`) kompajlira se za obe ploče, a 27 testova
-> prolazi u QEMU emulatoru. **Još nije pokrenut na pravoj ploči.** Rad Wi-Fi-ja, TLS-a ka
-> HiveMQ-u, senzora, Sensor.Community-ja, OTA-a i rollback-a nije proveren. Terenski uređaji i
-> dalje rade MicroPython iz `c3_mini`. Tamo gde ovaj dokument opisuje ponašanje, opisuje
-> **kod**, a ne izmereno ponašanje uređaja.
+> **Važno o statusu.** C++ firmware (`pengy_c`) kompajlira se za obe ploče, a 37 testova
+> prolazi u QEMU emulatoru. **Od 2026-12-14 radi na jednoj pravoj ploči** (Rico, ESP32-S3
+> N16R8, na stolu, USB napajanje): provereni su Wi-Fi, TLS ka HiveMQ-u, SPS30, Sensor.Community,
+> komande (`ping`, sve `sps30_diag` akcije), OTA, povratak posle 600 s bez potvrde i povratak
+> posle pada pri startu ([README, Dnevnik provera](../README.md#dnevnik-provera)). BME280 na
+> toj ploči je u kvaru, pa meteo nije proveren; ESP32 devkit, terensko napajanje i dug rad
+> nisu provereni. Terenski uređaji i dalje rade MicroPython iz `c3_mini`. Gde nije drugačije
+> rečeno, dokument opisuje **kod**.
 
 ## Sadržaj
 
@@ -640,9 +643,17 @@ Uključeno je `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. Nova verzija se pokreće 
    Skripta čita čip i verziju **iz same slike** i pravi
    `releases/<chip>/pengy_c-<chip>-<verzija>.bin` i `releases/<chip>/manifest.json` sa
    veličinom i SHA-256.
-4. Objavi oba fajla na HTTPS adresi. Root `.gitignore` ignoriše `*.bin`, pa za Git treba
-   `git add -f`.
-5. Pošalji OTA komandu bez retain-a i prati `ota_status`.
+4. Sačuvaj `build-<target>/pengy_c.elf` van Git-a: backtrace iz boot diag-a se dekodira samo
+   `.elf`-om iste verzije.
+5. Commit manifesta i `.bin`-a (root `.gitignore` ignoriše `*.bin`, pa `git add -f`) i push
+   na `develop`. Izdanja se čitaju sa
+   `https://raw.githubusercontent.com/ddaniel88/pengy/refs/heads/develop/pengy_c/releases`;
+   repozitorijum mora biti javan, a GitHub kešira fajlove do 5 min.
+6. `python tools\ota_send.py` (bez slanja) proveri da su javni manifest i `.bin` isti kao
+   lokalni; `python tools\ota_send.py --send` pošalje OTA komandu bez retain-a i prati
+   `ota_status` do konačnog odgovora.
+
+Ceo postupak, za početnike, sa greškama i testom povratka: [UPUTSTVO_OTA.md](UPUTSTVO_OTA.md).
 
 ## 11. Pouzdanost i oporavak
 
@@ -891,7 +902,7 @@ Detaljno uputstvo za početnike (pojmovi, svaki korak, greške):
 [UPUTSTVO_BUILD_I_UPIS.md](UPUTSTVO_BUILD_I_UPIS.md).
 
 ```powershell
-cd D:\Daniel\mikrokontroleri\pengy\pengy_c
+cd C:\Daniel\Projects\pengy\pengy_c
 .\tools\build.ps1 -Target esp32s3                             # samo build
 .\tools\build.ps1 -Target esp32s3 -Port COMx -Erase -Flash    # prvi upis: briše ceo flash (traži YES), pa sve
 .\tools\build.ps1 -Target esp32s3 -Port COMx -Flash           # bootloader, particije, otadata, app i config
@@ -907,7 +918,8 @@ unutar njega.
 
 ### 16.2 Prvi upis na ploču
 
-Prvi upis **briše MicroPython i sve fajlove** na ploči. Uvek se radi prvo na lab ploči.
+Prvi upis **briše MicroPython i sve fajlove** na ploči. Uvek se radi prvo na ploči koja je
+pri ruci (prva je bila Rico, 2026-12-14), a tek onda na terenskim uređajima.
 
 1. Napravi bekap cele ploče: `..\c3_mini\tools\mp_backup.ps1 -Port COMx` (ide u
    `c3_mini\deploy\backup_<port>_<datum>_<vreme>\`), pa iz njega kopiraj `config.json` u
@@ -931,6 +943,7 @@ odlučuje da li postoji `storage.bin`).
 | `*.cmd` | omotači za `build`, `ports` i `run_tests_qemu`: pokreću `.ps1` iz `cmd`-a ili kad PowerShell ne dozvoljava skripte |
 | `make_release.py` | OTA izdanje: iz `build-<target>/pengy_c.bin` čita čip (offset 12) i verziju (app descriptor), kopira `.bin` i piše `manifest.json` sa veličinom i SHA-256; traži `--base-url https://…` |
 | `run_tests_qemu.ps1` | gradi `test/` za ESP32, pokreće ga u QEMU-u i čeka `PENGY_TESTS_DONE failures=0` |
+| `ota_send.py` | OTA na terenu: bez `--send` proveri da su javni manifest i `.bin` isti kao lokalni; sa `--send` pošalje komandu (QoS 1, bez retain-a) i prati `ota_status`/boot `diag`/`status` do `confirmed`/`up_to_date` (izlaz 0) ili `failed`/`rejected`/`rolled_back`/isteka (izlaz 1); `--watch` samo prati; token čita iz config-a i ne ispisuje ga ([UPUTSTVO_OTA.md](UPUTSTVO_OTA.md)) |
 
 ## 17. Testovi
 
@@ -1014,21 +1027,21 @@ bazom ne moraju da se menjaju. Promene su značenje `ts` i novo polje `count` u 
 
 ## 19. Ograničenja i otvorena pitanja
 
-- **Ništa nije provereno na pravoj ploči** (Wi-Fi, TLS, senzori, SC, OTA, rollback). Plan je
-  da se prvo proveri na lab S3 (COM12), samo uz izričito odobrenje. Na toj ploči SPS30 nije
-  priključen.
+- Provereno je samo na jednoj ploči (Rico, S3), na stolu, sa USB napajanjem i kraće od 2 h
+  neprekidno. Nisu provereni: ESP32 devkit, BME280 (na Ricu u kvaru), terensko napajanje,
+  rad 24–48 h i ponašanje tokom prekida Wi-Fi-ja i brokera.
 - Jedinica pritiska za SC (hPa kao do sada ili Pa) nije potvrđena.
 - Meteo se uvek šalje kao X-Pin 11 (BME280), bez obzira na izvor (npr. SEN55 ili BMP280).
 - Nema trajnog buffera, pa se poruke iz vremena prekida gube (svesna odluka).
 - Config se ne može menjati daljinski.
 - Odbijene komande (osim OTA) nemaju odgovor na MQTT-u, samo u serijskom logu.
-- SPS30 dijagnostika i jednokratno čišćenje (`sps30_diag`) postoje od `2026-12-14_02`, ali
-  I2C komande **nisu probane na pravom SPS30**. Pre oslanjanja na njih uraditi `observe` na
-  ploči sa senzorom. Automatsko snimanje sirovih okvira (`/sps30_raw`) nije preneto.
+- SPS30 dijagnostika i jednokratno čišćenje (`sps30_diag`) postoje od `2026-12-14_02`; sve
+  akcije su probane na pravom SPS30 (Rico, 2026-12-14). Automatsko snimanje sirovih okvira
+  (`/sps30_raw`) nije preneto.
 - Stari config-ovi sa `retain: true` i dalje važe za `minute` i `agg` dok se ne promene.
-- Test povratka na staru verziju (rollback) treba namerno izvesti na lab ploči pre terena.
-  Na primer, napravi verziju koja ne šalje boot diag i proveri da se ploča posle oko 10 min
-  vrati na prethodnu.
+- Test povratka na staru verziju (rollback) urađen je na Ricu 2026-12-14 u oba scenarija
+  (bez potvrde i pad pri startu). Ponoviti ga pre važnih promena (ESP-IDF, particije, MQTT);
+  postupak je u [UPUTSTVO_OTA.md, odeljak 8](UPUTSTVO_OTA.md#8-test-povratka-rollback).
 - Prvi prelazak sa MicroPython-a traži **jedan USB upis po uređaju** (nova particiona
   tabela). OTA ne može da pređe sa MicroPython-a na C++.
 

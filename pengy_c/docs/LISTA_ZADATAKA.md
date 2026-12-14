@@ -48,9 +48,13 @@ Oznake:
 
 ### C. Alati, server i proces
 
-- [ ] **C1** 🔧 Alat za slanje OTA komande sa proverom javnog manifesta
+- [x] **C1** 🔧 Alat za slanje OTA komande sa proverom javnog manifesta
+  (2026-12-14: `tools/ota_send.py`, proveren na Ricu)
 - [ ] **C2** 🧭 Proveriti da ESP32-C3 server i baza prihvataju nove poruke i polja
-- [ ] **C3** 🧭 Postupak objavljivanja izdanja (zavisi od A3)
+- [x] **C3** 🧭 Postupak objavljivanja izdanja (zavisi od A3)
+  (2026-12-14: [UPUTSTVO_OTA.md](UPUTSTVO_OTA.md))
+- [ ] **C4** 🧭 Backend čuva `cmd` poruke sa tokenom u bazi
+- [ ] **C5** 🧭 Backend ne upisuje ponovljeni isti `status`
 
 ### D. Python verzija (`c3_mini`) i repozitorijum
 
@@ -63,11 +67,10 @@ Oznake:
 
 | Stavka | Pitanje |
 | --- | --- |
-| A1 | Da li smem da obrišem rezervnu S3 na COM12 (MicroPython `.04`) i upišem C++? |
-| A3, C3 | Gde se objavljuju OTA izdanja (`.bin` + manifest)? Npr. posebna grana javnog GitHub repozitorijuma ili GitHub Releases. |
 | A7 | Postoji li slobodan SPS30 + BME280, ili koji uređaj sme privremeno da posluži? |
 | C2 | Gde je izvorni kod ESP32-C3 servera i baze? |
-| D1 | Da li su tajne već rotirane posle nalaza od 2026-10-16? |
+| C4 | Da li backend uopšte treba da čuva `cmd` poruke? |
+| D1 | Da li su tajne već rotirane posle nalaza od 2026-10-16? Repozitorijum je ponovo javan od 2026-12-14. |
 | D2 | Da li se Python verzija uopšte dalje menja? |
 | D4 | Da li da se `AGENTS.md` (Codex fajl) dopuni linkom? |
 
@@ -77,7 +80,10 @@ Oznake:
 
 ### A1. Prvi upis na lab S3 (COM12) 🔒
 
-- **Zašto:** C++ verzija nije pokrenuta ni na jednoj pravoj ploči.
+**Urađeno 2026-12-14 na Ricu (COM11) umesto na lab ploči**; lab ploča COM12 ostaje na
+MicroPython-u. Rezultat je u [README, Dnevnik provera](../README.md#dnevnik-provera).
+
+- **Zašto:** C++ verzija tada nije bila pokrenuta ni na jednoj pravoj ploči.
 - **Kako:**
   1. Bekap svih fajlova i config-a sa ploče (`..\c3_mini\tools\mp_backup.ps1 -Port COM12`) u privatni folder. Config ide u
      `pengy_c/config/device/config.json`, koji je u `.gitignore`.
@@ -245,13 +251,17 @@ Oznake:
 
 ### C1. Alat za slanje OTA komande 🔧
 
-- `tools/ota_send.py`. Bez `--send` samo prikazuje plan.
-- Sa `--send`:
-  1. preuzme javni manifest i proveri da su verzija, veličina i SHA-256 isti kao u lokalnom
-     `releases/`;
-  2. pošalje komandu bez retain-a;
-  3. prati `ota_status` do `confirmed`, `failed` ili isteka vremena.
-- Token se nikad ne ispisuje. Isti princip kao `c3_mini/tools/kowalski_capture.py`.
+**Urađeno 2026-12-14:** `tools/ota_send.py`, samo standardna Python biblioteka. Upotreba je u
+[UPUTSTVO_OTA.md](UPUTSTVO_OTA.md).
+- Bez `--send` ništa ne šalje: preuzme javni manifest i javni `.bin` i proveri da su
+  verzija, veličina, SHA-256 i URL isti kao u lokalnom `releases/<chip>/`.
+- Sa `--send`: pošalje komandu (QoS 1, bez retain-a) i prati `ota_status`, boot `diag` i
+  `status` do `confirmed`/`up_to_date` (izlaz 0) ili `failed`/`rejected`/`rolled_back`/isteka
+  vremena (izlaz 1).
+- `--watch SEKUNDI` samo prati poruke uređaja; `--log fajl.jsonl` čuva primljene poruke.
+- Token se nikad ne ispisuje, a komanda se nikad ne loguje.
+- Provereno na Ricu: provera bez slanja, slanje (`up_to_date`), praćenje i 404 za
+  `--chip esp32` (ništa nije poslato).
 
 ### C2. Server i baza 🧭
 
@@ -263,13 +273,29 @@ Oznake:
 
 ### C3. Objavljivanje izdanja 🧭
 
-- Kad se odluči A3: skripta ili tačan ručni postupak (commit `.bin` i manifesta, provera
-  javnog URL-a), kao u `c3_mini/tools/publish_*_ota.py`.
+**Urađeno 2026-12-14:** ručni postupak je opisan u [UPUTSTVO_OTA.md](UPUTSTVO_OTA.md)
+(`make_release.py`, commit manifesta i `.bin`-a sa `git add -f`, push na `develop`, provera
+javnog URL-a sa `ota_send.py`). Posebna skripta za commit nije pravljena.
+
+### C4. Backend čuva komande sa tokenom 🧭
+
+- Nađeno 2026-12-14 (samo čitanje produkcione baze): backend se pretplaćuje i na `cmd`, pa u
+  `RawMqttMessages` upisuje i komande, zajedno sa `ota_token` (17 redova od 12.11).
+- Predlog: ne pretplaćivati se na `.../cmd`, ili bar ne čuvati polje `token`; postojeće redove
+  obrisati tek posle rotacije tokena (D1).
+- To je izmena u `pengy-backend`, van ovog repozitorijuma.
+
+### C5. Ponovljeni `status` 🧭
+
+- Backend ne upisuje `status` ako je isti kao prethodni. Zato se u bazi ne vidi svaki
+  `offline` → `online` restart (npr. posle OTA). Restartovi se ipak vide u boot `diag`-u.
+- Samo zabeleženo; menjati ako bude trebalo brojati restartove iz `status`-a.
 
 ### D1. Tajne i `config.json` 🔒
 
 - Pravi config sa lozinkama je praćen u `c3_mini`, a repozitorijum je javan. Tajne su nađene
-  u istoriji 2026-10-16.
+  u istoriji 2026-10-16. Repozitorijum je neko vreme bio privatan i ponovo je javan od
+  2026-12-14 (potrebno za OTA), pa je istorija sa tajnama opet svima dostupna.
 - **Rotirati:** HiveMQ lozinku, OTA token, a po mogućstvu i Wi-Fi lozinku. Zatim upisati nove
   vrednosti na uređaje.
 - **Izbaciti iz praćenja:** `git rm --cached c3_mini/config.json` i dodati ga u `.gitignore`.
@@ -311,3 +337,5 @@ uz tvoje odobrenje:
 | 2026-12-14 | A4 (scenario 2) | `_07` sa `abort()` na početku `app_main` | pad za ~1 s, bootloader odmah vraća `_05` (bez petlje); boot diag sa `crash` i `ota_last_invalid`, pa `rolled_back` |
 | 2026-12-14 | A5 | `rolled_back` + `ota_last_invalid` (`_05`) | stiže 1 s posle boot diag-a, ne ponavlja se posle restarta |
 | 2026-12-14 | A6 | `sps30_diag` `observe`/`restart`/`reset`/`clean`/`cancel` na pravom SPS30 | sve `complete` (odnosno `cancelled`), 0 CRC grešaka, status 0 |
+| 2026-12-14 | C1, C3 | `tools/ota_send.py` i [UPUTSTVO_OTA.md](UPUTSTVO_OTA.md) | alat proveren na Ricu (provera, slanje, praćenje, 404) |
+| 2026-12-14 | C4, C5 | Čitanje produkcione baze | `cmd` sa tokenom se čuva; isti `status` se ne upisuje ponovo |

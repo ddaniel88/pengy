@@ -1,13 +1,16 @@
 # Pengy: Technical Documentation
 
-Status as of 2026-11-26, firmware `2026-11-26_01`. Srpska verzija: [TEHNICKA_DOKUMENTACIJA.md](TEHNICKA_DOKUMENTACIJA.md).
+Status as of 2026-12-14, firmware `2026-12-14_05`. Srpska verzija: [TEHNICKA_DOKUMENTACIJA.md](TEHNICKA_DOKUMENTACIJA.md).
 Diagrams (Mermaid): [DIAGRAMS.md](DIAGRAMS.md).
 
-> **Status.** The C++ firmware (`pengy_c`) builds for both boards, and 27 tests pass in the
-> QEMU emulator. **It has not yet run on a real board.** Wi-Fi, TLS to HiveMQ, the sensors,
-> Sensor.Community, OTA and rollback have not been verified. The field devices still run the
-> MicroPython firmware from `c3_mini`. Where this document describes behaviour, it describes
-> the **code**, not measured device behaviour.
+> **Status.** The C++ firmware (`pengy_c`) builds for both boards, and 37 tests pass in the
+> QEMU emulator. **Since 2026-12-14 it runs on one real board** (Rico, ESP32-S3 N16R8, on a
+> desk, USB power): Wi-Fi, TLS to HiveMQ, the SPS30, Sensor.Community, the commands (`ping`,
+> every `sps30_diag` action), OTA, rollback after 600 s without confirmation and rollback after
+> a crash at start have been verified ([README, Dnevnik provera](../README.md#dnevnik-provera)).
+> The BME280 on that board is faulty, so meteo data is not verified; the ESP32 devkit, field
+> power and long runs are not verified. The field devices still run the MicroPython firmware
+> from `c3_mini`. Unless stated otherwise, this document describes the **code**.
 
 ## Contents
 
@@ -661,9 +664,18 @@ state.
    The script reads the chip and version **from the image itself** and writes
    `releases/<chip>/pengy_c-<chip>-<version>.bin` and `releases/<chip>/manifest.json`
    (with size and SHA-256).
-4. Publish both files at an HTTPS address. The root `.gitignore` ignores `*.bin`, so Git
-   needs `git add -f`.
-5. Send the OTA command without retain and watch `ota_status`.
+4. Keep `build-<target>/pengy_c.elf` outside Git: a boot diag backtrace can only be decoded
+   with the `.elf` of the same version.
+5. Commit the manifest and the `.bin` (the root `.gitignore` ignores `*.bin`, so
+   `git add -f`) and push to `develop`. Releases are read from
+   `https://raw.githubusercontent.com/ddaniel88/pengy/refs/heads/develop/pengy_c/releases`;
+   the repository must be public, and GitHub caches files for up to 5 min.
+6. `python tools\ota_send.py` (no sending) checks that the public manifest and `.bin` match
+   the local ones; `python tools\ota_send.py --send` sends the OTA command without retain and
+   follows `ota_status` to the final answer.
+
+Full step-by-step procedure (Serbian), with errors and the rollback test:
+[UPUTSTVO_OTA.md](UPUTSTVO_OTA.md).
 
 ## 11. Reliability and recovery
 
@@ -914,7 +926,7 @@ themselves. A beginner's step-by-step guide (in Serbian: terms, every step, erro
 [UPUTSTVO_BUILD_I_UPIS.md](UPUTSTVO_BUILD_I_UPIS.md).
 
 ```powershell
-cd D:\Daniel\mikrokontroleri\pengy\pengy_c
+cd C:\Daniel\Projects\pengy\pengy_c
 .\tools\build.ps1 -Target esp32s3                             # build only
 .\tools\build.ps1 -Target esp32s3 -Port COMx -Erase -Flash    # first flash: erase the whole chip (asks for YES), then everything
 .\tools\build.ps1 -Target esp32s3 -Port COMx -Flash           # bootloader, partitions, otadata, app and config
@@ -930,8 +942,8 @@ inside.
 
 ### 16.2 First flash of a board
 
-The first flash **erases MicroPython and all files** on the board. Always do it on the lab
-board first.
+The first flash **erases MicroPython and all files** on the board. Always do it first on a
+board at hand (the first one was Rico, 2026-12-14), and only then on field devices.
 
 1. Back up the whole board: `..\c3_mini\tools\mp_backup.ps1 -Port COMx` (goes to
    `c3_mini\deploy\backup_<port>_<date>_<time>\`), then copy its `config.json` to
@@ -955,6 +967,7 @@ itself (CMake decides whether `storage.bin` exists).
 | `*.cmd` | wrappers for `build`, `ports` and `run_tests_qemu`: run the `.ps1` from `cmd` or when PowerShell blocks scripts |
 | `make_release.py` | OTA release: reads the chip (offset 12) and version (app descriptor) from `build-<target>/pengy_c.bin`, copies the `.bin` and writes `manifest.json` with size and SHA-256; requires `--base-url https://…` |
 | `run_tests_qemu.ps1` | builds `test/` for the ESP32, runs it in QEMU and waits for `PENGY_TESTS_DONE failures=0` |
+| `ota_send.py` | OTA in the field: without `--send` it checks that the public manifest and `.bin` match the local ones; with `--send` it sends the command (QoS 1, no retain) and follows `ota_status`/boot `diag`/`status` until `confirmed`/`up_to_date` (exit 0) or `failed`/`rejected`/`rolled_back`/timeout (exit 1); `--watch` only listens; reads the token from the config and never prints it ([UPUTSTVO_OTA.md](UPUTSTVO_OTA.md)) |
 
 ## 17. Tests
 
@@ -1039,9 +1052,9 @@ in `agg`.
 
 ## 19. Limitations and open questions
 
-- **Nothing has been verified on a real board** (Wi-Fi, TLS, sensors, SC, OTA, rollback). The
-  plan is to verify first on the lab S3 (COM12), and only with explicit approval. No SPS30 is
-  attached to that board.
+- Verified on one board only (Rico, S3), on a desk, on USB power and for less than 2 h
+  without a break. Not verified: the ESP32 devkit, the BME280 (faulty on Rico), field power,
+  24–48 h runs and behaviour during Wi-Fi and broker outages.
 - The SC pressure unit (hPa as now, or Pa) is not confirmed.
 - Meteo data is always posted as X-Pin 11 (BME280), whatever its source (e.g. SEN55 or
   BMP280).
@@ -1049,13 +1062,13 @@ in `agg`.
   deliberate choice).
 - The config cannot be changed remotely.
 - Rejected commands (other than OTA) get no MQTT reply, only a serial log line.
-- SPS30 diagnostics and the one-off cleaning (`sps30_diag`) exist since `2026-12-14_02`, but
-  the I2C commands **have not been tried on a real SPS30**. Run `observe` on a board with the
-  sensor before relying on them. Automatic raw-frame capture (`/sps30_raw`) is not ported.
+- SPS30 diagnostics and the one-off cleaning (`sps30_diag`) exist since `2026-12-14_02`; every
+  action has been tried on a real SPS30 (Rico, 2026-12-14). Automatic raw-frame capture
+  (`/sps30_raw`) is not ported.
 - Old configs with `retain: true` still apply to `minute` and `agg` until changed.
-- A deliberate rollback test must be done on the lab board before any field device. For
-  example, build a version that does not send the boot diag and check that the board returns
-  to the previous version after about 10 min.
+- The deliberate rollback test was done on Rico on 2026-12-14 in both scenarios (no
+  confirmation, crash at start). Repeat it before important changes (ESP-IDF, partitions,
+  MQTT); the procedure is in [UPUTSTVO_OTA.md, section 8](UPUTSTVO_OTA.md#8-test-povratka-rollback).
 - The first move from MicroPython needs **one USB flash per device** (new partition table).
   OTA cannot switch a device from MicroPython to C++.
 

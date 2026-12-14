@@ -8,18 +8,21 @@ MicroPython projekat u `../c3_mini` nije menjan.
 > **Status:** kompajlira se za obe ploče (ESP-IDF 5.5.6), testovi logike prolaze u
 > QEMU emulatoru, start bez konfiguracije proveren u QEMU-u. **Od 2026-12-14 radi na
 > pravoj ploči** (Rico, ESP32-S3 N16R8, ~85 min): Wi-Fi, TLS ka HiveMQ-u, SPS30,
-> Sensor.Community, `ping`, `sps30_diag observe`, **OTA preko GitHub-a i automatski
-> povratak (rollback)** provereni; videti Dnevnik provera.
+> Sensor.Community, `ping`, sve `sps30_diag` akcije, **OTA preko GitHub-a i automatski
+> povratak (rollback)**, i posle pada pri startu, provereni; videti Dnevnik provera.
+> OTA korak po korak: [docs/UPUTSTVO_OTA.md](docs/UPUTSTVO_OTA.md).
 
 Detaljna dokumentacija:
 - [docs/UPUTSTVO_BUILD_I_UPIS.md](docs/UPUTSTVO_BUILD_I_UPIS.md): build i upis na ploču korak po korak, za početnike (pojmovi, svaki korak, greške). Za MicroPython: [../c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md](../c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md)
 - [docs/TEHNICKA_DOKUMENTACIJA.md](docs/TEHNICKA_DOKUMENTACIJA.md) (srpski)
 - [docs/TECHNICAL_DOCUMENTATION.md](docs/TECHNICAL_DOCUMENTATION.md) (English)
 - [docs/DIJAGRAMI.md](docs/DIJAGRAMI.md): dijagrami sistema, taskova, boot-a, OTA-a, rasporeda i particija (English: [docs/DIAGRAMS.md](docs/DIAGRAMS.md))
+- [docs/UPUTSTVO_OTA.md](docs/UPUTSTVO_OTA.md): daljinsko ažuriranje (OTA) korak po korak: izdanje, objava, slanje alatom `ota_send.py`, odgovori, greške, povratak
 - [docs/OTA_KOMANDE.md](docs/OTA_KOMANDE.md): sve MQTT komande (`ota`, `reboot`, `ping`, `sps30_diag`) za obe verzije: polja, odgovori, kodovi grešaka, zamke
 - [docs/IZVESTAJ_2026-11-26.md](docs/IZVESTAJ_2026-11-26.md): šta je urađeno i kako
 - [docs/POREDJENJE_PYTHON_I_CPP.md](docs/POREDJENJE_PYTHON_I_CPP.md): MicroPython i C++ verzija, ispravljeni problemi
 - [docs/LISTA_ZADATAKA.md](docs/LISTA_ZADATAKA.md): šta treba uraditi (lista za štikliranje)
+- SPS30: [docs/UPUTSTVO_MONTAZA_SPS30.md](docs/UPUTSTVO_MONTAZA_SPS30.md) (montaža), [docs/UPUTSTVO_CISCENJE_SPS30.md](docs/UPUTSTVO_CISCENJE_SPS30.md) (čišćenje), [docs/ANALIZA_SPS30_KOWALSKI_I_RICO_2026-12-09.md](docs/ANALIZA_SPS30_KOWALSKI_I_RICO_2026-12-09.md) (analiza nula i niskih vrednosti)
 
 ## Šta radi
 
@@ -70,13 +73,15 @@ pengy_c/
     diag.*  commands.*  payloads.*  led.*  wifi_link.*  clock.*  board.*  app_config.*
     sensors/                SPS30, SEN55, BME280, SDS011, I2C
     logic/                  čista logika bez ESP-IDF-a (PM pravilo, proseci, verzije, AQI)
-  docs/                     tehnička dokumentacija (sr/en) i izveštaj o radu
+  docs/                     tehnička dokumentacija (sr/en), uputstva, izveštaji
+  releases/<chip>/          objavljena OTA izdanja: manifest.json + .bin (čita ih uređaj)
   test/                     Unity testovi logike (QEMU ili ploča)
   tools/
     build.ps1               build / flash / monitor
     ports.ps1               spisak COM portova (koji je ploča)
     *.cmd                   isto, za cmd ili kad PowerShell ne dozvoljava skripte
     make_release.py         pravi OTA manifest od .bin fajla
+    ota_send.py             proverava javno izdanje, šalje OTA komandu i prati odgovore
     run_tests_qemu.ps1      testovi u emulatoru
 ```
 
@@ -86,7 +91,7 @@ Potreban je ESP-IDF 5.5 (instaliran u `C:\esp\v5.5.6`, aktivacija
 `C:\Espressif\tools\Microsoft.v5.5.6.PowerShell_profile.ps1`).
 
 ```powershell
-cd D:\Daniel\mikrokontroleri\pengy\pengy_c
+cd C:\Daniel\Projects\pengy\pengy_c
 .\tools\build.ps1 -Target esp32s3      # S3 N16R8
 .\tools\build.ps1 -Target esp32        # ESP32 devkit
 ```
@@ -116,7 +121,8 @@ Ignoriše se: `mqtt_secondary`, `ota.channel/latest_manifest_url/beta_manifest_u
 
 ## Prvi upis na ploču (USB)
 
-Ovo **briše MicroPython i sve fajlove** sa ploče. Prvo na lab ploči.
+Ovo **briše MicroPython i sve fajlove** sa ploče. Prvo na ploči koja je pri ruci
+(prva je bila Rico, 2026-12-14), tek onda na terenskim uređajima.
 
 1. Bekap cele ploče, pa config iz bekapa u `config\device\config.json`:
    ```powershell
@@ -140,32 +146,36 @@ projekat (sa direktnim `idf.py` treba ručno `idf.py reconfigure`).
 
 ## OTA izdanje
 
-1. Povećaj `PROJECT_VER` u `CMakeLists.txt` (npr. `2026-11-27_01`).
+Detaljno, za početnike: [docs/UPUTSTVO_OTA.md](docs/UPUTSTVO_OTA.md). Ukratko:
+
+1. Povećaj `PROJECT_VER` u `CMakeLists.txt` (npr. `2026-12-20_01`; uvek veći od verzije na
+   uređaju, nikad ponovo iskorišćen broj).
 2. Build za ploču, pa:
    ```powershell
-   python tools\make_release.py build-esp32s3 --base-url https://raw.githubusercontent.com/KORISNIK/REPO/GRANA/pengy_c/releases
+   python tools\make_release.py build-esp32s3 --base-url https://raw.githubusercontent.com/ddaniel88/pengy/refs/heads/develop/pengy_c/releases
    ```
    Skripta čita verziju i čip **iz same slike** i pravi `releases/esp32s3/manifest.json`
-   i `.bin`. Root `.gitignore` ignoriše `*.bin`, zato `git add -f releases/...`.
-3. Objavi (push), pa pošalji komandu (**bez retain-a**) na `<base_topic>/<uid>/cmd/ota`:
-   ```json
-   {"op": "ota", "token": "<security.ota_token>", "request_id": "ota-2026-11-27-01"}
-   ```
-4. Prati `<base_topic>/<uid>/ota_status`:
-   `accepted` → `downloading` → `rebooting` → posle boota `confirmed`.
+   i `.bin`. Sačuvaj i `build-esp32s3\pengy_c.elf` van Git-a (za dekodiranje padova).
+3. Commit samo manifesta i `.bin`-a (root `.gitignore` ignoriše `*.bin`, zato
+   `git add -f releases/...`) i `git push origin develop`. Repozitorijum mora biti **javan**
+   (uređaj preuzima bez prijave; inače `failed` `manifest_http_404`).
+4. `python tools\ota_send.py` proveri da su javni manifest i `.bin` isti kao lokalni
+   (GitHub kešira do 5 min), a `python tools\ota_send.py --send` pošalje komandu
+   (QoS 1, **bez retain-a**) na `<base_topic>/<uid>/cmd` i prati odgovore:
+   `accepted` → `downloading` → `rebooting` → posle boot-a `confirmed` (~50 s ukupno).
    Moguće i: `up_to_date`, `rejected` (busy / trial_pending / no_manifest_url), `failed` + razlog
    (`manifest_*`, `image_version_mismatch`, `size_mismatch`, `sha256_mismatch`, ...), a posle
-   neuspelog probnog boot-a (~10 min) `rolled_back` sa odbijenom verzijom u `detail`
-   (šalje ga stara verzija, ako je `2026-12-14_05` ili novija; boot `diag` tada ima i
-   `ota_last_invalid`).
+   neuspelog probnog boot-a (pad, ili 10 min bez potvrde) `rolled_back` sa odbijenom
+   verzijom u `detail` (šalje ga stara verzija, ako je `2026-12-14_05` ili novija; boot
+   `diag` tada ima i `ota_last_invalid`).
 
 Provere pre aktivacije: tip uređaja, čip, format verzije, verzija novija od trenutne,
 HTTPS, verzija upisana u samoj slici = verzija iz manifesta, tačna veličina, SHA-256.
 
-**Test povratka na lab ploči (obavezno pre terena):** izdaj verziju koja namerno ne
-šalje boot diag (npr. pogrešan `mqtt_primary.host` nije dobar test jer je config isti —
-bolje privremeno zakomentarisati `send_boot_diag`), pošalji OTA i proveri da se posle
-~10 min ploča vrati na prethodnu verziju (`ota_state` u boot diag-u).
+**Test povratka (pre važnih promena):** privremena slika bez `send_boot_diag` (povratak
+posle 600 s) ili sa `abort()` na početku `app_main` (povratak odmah); postupak je u
+[UPUTSTVO_OTA.md, odeljak 8](docs/UPUTSTVO_OTA.md#8-test-povratka-rollback). Oba scenarija
+su provereni na Ricu 2026-12-14.
 
 ## MQTT
 
@@ -216,13 +226,15 @@ i na ploču: `cd test; idf.py -p COMx flash monitor`.
 | 2026-12-14 | Rico: `sps30_diag` **sve akcije na pravom SPS30** (`2026-12-14_03`), jedna sesija `observe` → `restart` → `reset` → `clean`, pa nova sesija `observe` + `cancel` | Sve četiri faze `complete` (izveštaj posle 28 / 64 / 64 / 72 s), svaka 10/10 okvira, 0 CRC grešaka, status registar 0 pre i posle; `stop_sent`, `reset_sent`, `cleaning_command_sent` + 40 s smirivanja; `cancel` → `observe` `cancelled`. Dok faza traje SPS30 izostaje iz minuta: na Ricu (bez BME280) minut sa < 3 uzorka se ne šalje (jedan minut kod `restart`), što je predviđeno |
 | 2026-12-14 | `ota_status: rolled_back` + `ota_last_invalid` u boot diag-u (`2026-12-14_05`, ab83571): `request_id` i nova verzija u NVS tek pred restart u novu sliku; boot koji nije probni, a nađe zapis → `rolled_back` posle isporučenog boot diag-a, ponavljanje na 30 s, brisanje zapisa tek posle PUBACK-a | Build `esp32s3` i `esp32` bez upozorenja. Rico: OTA `_03` → `_05` → `confirmed` (prelaz sa starog NVS zapisa radi). Test povratka sa `_06` (bez boot diag-a, objavljen u 9a4bb7b, povučen u fd3cec9): posle 601 s povratak na `_05`, boot diag `ota_last_invalid: 2026-12-14_06`, 1 s kasnije `rolled_back` sa tačnim `request_id` i `detail`; posle `reboot` komande se **ne** ponavlja (zapis obrisan). Logovi: `c3_mini/deploy/rico-cpp-test-2026-12-14/sps30diag_rollback_*` |
 | 2026-12-14 | Rico: **povratak posle pada pri startu** (scenario 2 iz A4): `_07` = `_05` sa `abort()` kao prvom naredbom u `app_main` (izmena nije commit-ovana; slika objavljena u 4a71098, povučena u 9408cca) | OTA `_05` → `_07` u `ota_1`; `_07` pada posle ~1 s, core dump upisan, **bootloader odmah pokreće `_05`** iz `ota_0` (jedan restart, bez petlje). `_05`: boot diag sa `ota_last_invalid: 2026-12-14_07` i `crash` (task `main`, backtrace), core dump obrisan posle prijave, pa `rolled_back` (`detail` `_07`, tačan `request_id`); minuti nastavljaju. Backtrace dekodiran `.elf`-om `_07` → `app_main` (`main.cpp`), a `.elf`-om `_05` daje pogrešno mesto: **dekodirati `.elf`-om verzije iz `ota_last_invalid`**. `reset_reason` je bio `software`, a ne `panic`: test slika ima 203 KB jer je kompajler posle `abort()` izbacio skoro sav kod, uključujući ESP-IDF kod za razlog reseta, pa je ostao razlog prethodnog (OTA) restarta; prava verzija koja padne ima taj kod. Logovi: `c3_mini/deploy/rico-cpp-test-2026-12-14/crash_*` |
+| 2026-12-14 | `tools/ota_send.py` (samo standardna biblioteka) i [docs/UPUTSTVO_OTA.md](docs/UPUTSTVO_OTA.md) | Rico: provera bez slanja (javni manifest i `.bin` = lokalni), `--send` → `accepted` → `up_to_date` (izlaz 0), `--watch 70` prikazuje `minute`/`diag`/`status`, `--chip esp32` → 404 i ništa nije poslato (izlaz 1); token se ne ispisuje |
 | — | Rad na terenskom napajanju, OTA za `esp32` (devkit), dugo posmatranje (24–48 h) | **Nije provereno** |
 
 Ovaj fajl je mesto za dalje beleške o C++ verziji; `../c3_mini` se ne menja.
 
 ## Poznata ograničenja i otvorena pitanja
 
-- Nije provereno na hardveru (videti status gore).
+- Provereno samo na jednoj ploči (Rico, S3), na stolu i sa USB napajanjem, kraće od 2 h
+  neprekidno (videti status gore i Dnevnik provera). ESP32 devkit nije proban.
 - Jedinica pritiska za SC (hPa kao do sada ili Pa) nije potvrđena.
 - Config se menja samo preko USB-a (kao i do sada); nema daljinske izmene.
 - Ako uređaj nema ispravan config, LED brzo trepće crveno i ništa se ne šalje.

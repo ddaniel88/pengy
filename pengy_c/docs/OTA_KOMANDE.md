@@ -6,7 +6,8 @@ odgovara i kako se prepoznaje uspeh ili greška. Pokriva obe verzije firmvera:
 
 - **MicroPython** (`c3_mini`, razvojna verzija `.01`): radi na uređajima na terenu
   (Rico, Kowalski).
-- **C++ / ESP-IDF** (`pengy_c`): port koji još nije pušten na pravi hardver.
+- **C++ / ESP-IDF** (`pengy_c`): od 2026-12-14 radi na Ricu (test ploča); OTA, povratak i
+  sve komande tamo provereni. Postupak OTA-a korak po korak: [UPUTSTVO_OTA.md](UPUTSTVO_OTA.md).
 
 Sve je izvučeno iz koda (stanje 2026-12-09). Izvori su navedeni na kraju dokumenta.
 
@@ -567,7 +568,19 @@ python c3_mini/tools/rico_mqtt.py --config <lokalni_config.json> --device <uid> 
 ```
 
 `--device` mora da se poklapa sa `device.uid` u konfiguraciji. Alat šalje na `.../cmd`,
-sa QoS 1 i bez retain-a. Isti alat radi i sa C++ uređajem.
+sa QoS 1 i bez retain-a. Slanje komandi radi i sa C++ uređajem, ali **`--action watch`
+puca na C++ uređaju** (`JSONDecodeError`) kad stigne retained `status` (`online` nije JSON).
+Za praćenje C++ uređaja i za OTA koristi `pengy_c/tools/ota_send.py`:
+
+```powershell
+# praćenje svih poruka uređaja 180 s (opciono --log fajl.jsonl)
+python tools\ota_send.py --watch 180
+# OTA: provera javnog izdanja, pa slanje i praćenje do kraja
+python tools\ota_send.py
+python tools\ota_send.py --send
+```
+
+Detalji: [UPUTSTVO_OTA.md](UPUTSTVO_OTA.md).
 
 ### 6.6 C++: gde se šta radi
 
@@ -666,15 +679,19 @@ PowerShell, JSON treba staviti u jednostruke navodnike.
 
 1. Novo izdanje je objavljeno (push), a URL manifesta iz konfiguracije uređaja vraća
    novi manifest (proveriti u pregledaču; raw.githubusercontent može da kešira par
-   minuta).
+   minuta). Za C++ to proverava `python tools\ota_send.py` (bez `--send`), zajedno sa
+   veličinom i SHA-256 javnog `.bin`-a.
 2. Verzija u manifestu je **veća** od trenutne (`fw` iz poslednjeg `diag`).
 3. Uređaj je online (sveža poruka u poslednjih par minuta).
 4. Pretplata `.../<uid>/#` je pokrenuta da bi se videli odgovori.
 5. Komanda se šalje **bez retain-a**, sa ispravnim tokenom.
 6. Očekivani rezultat:
    - **C++:** `accepted` → `downloading` → `rebooting` → boot `diag` (novi `fw`,
-     `ota_state: pending_verify`) → `confirmed` posle ≥ 30 s. Ako umesto toga posle
-     ~10 min stigne boot `diag` sa starim `fw` i `rolled_back`, nova verzija nije radila.
+     `ota_state: pending_verify`) → `confirmed` posle ≥ 30 s (~50 s od slanja). Ako umesto
+     toga stigne boot `diag` sa starim `fw`, `ota_last_invalid` i `rolled_back`, nova verzija
+     nije radila: ~10 min posle `rebooting` ako nije uspela da se javi, odmah ako je pala
+     (tada boot `diag` ima i `crash`). `python tools\ota_send.py --send` sve ovo prati i
+     ispiše rezultat. Šta dalje: [UPUTSTVO_OTA.md, odeljak 6](UPUTSTVO_OTA.md#6-kad-nešto-pođe-po-zlu).
    - **MicroPython:** nema potvrde prijema. Za ~1–3 min uređaj se restartuje, a boot
      `diag` stiže sa novim `fw`. Ako se ništa ne desi i `fw` ostane isti, OTA nije
      uspeo ili nema novije verzije (uzrok se vidi samo preko USB-a u

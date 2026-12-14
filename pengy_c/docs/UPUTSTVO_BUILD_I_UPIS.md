@@ -9,10 +9,11 @@ primer i opis onoga što treba da vidiš na ekranu.
 Za MicroPython verziju (folder `c3_mini`) postupak je potpuno drugačiji i opisan je u
 [`../../c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md`](../../c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md).
 
-> **Važno pre svega:** C++ verzija još **nije isprobana na pravoj ploči** (videti
-> [README](../README.md)). Prvi upis radi samo na **lab ploči** (S3 na COM12), nikako na
-> terenskim uređajima (Rico, Kowalski). Upis C++ firmware-a **briše MicroPython i sve
-> fajlove** sa ploče.
+> **Važno pre svega:** C++ verzija je od 2026-12-14 isprobana na jednoj pravoj ploči (Rico,
+> ESP32-S3, na stolu; videti [README](../README.md#dnevnik-provera)). Na terenske uređaje
+> (npr. Kowalski) ide tek po dogovoru i posle dužeg rada na test ploči. Upis C++ firmware-a
+> **briše MicroPython i sve fajlove** sa ploče. Kad ploča već radi C++, nove verzije se šalju
+> bez kabla: [UPUTSTVO_OTA.md](UPUTSTVO_OTA.md).
 
 ## Sadržaj
 
@@ -197,18 +198,18 @@ Uključi ploču i proveri port ([poglavlje 8](#8-korak-3-pronađi-com-port)). Ak
 
 ### 4.1 Otvaranje PowerShell-a u folderu projekta
 
-**Varijanta A, VS Code** (preporuka): otvori folder `D:\Daniel\mikrokontroleri\pengy`, pa
+**Varijanta A, VS Code** (preporuka): otvori folder `C:\Daniel\Projects\pengy`, pa
 meni **Terminal → New Terminal**. Gore desno u terminalu proveri da piše **powershell**
 (ne „bash"); ako ne, klikni strelicu pored `+` i izaberi PowerShell. Zatim:
 
 ```powershell
-cd D:\Daniel\mikrokontroleri\pengy\pengy_c
+cd C:\Daniel\Projects\pengy\pengy_c
 ```
 
 **Varijanta B, Windows:** Start → ukucaj `PowerShell` → Enter, pa ista `cd` komanda.
 
 Sve komande dalje u uputstvu kucaju se **u folderu `pengy_c`**. Ako na početku reda
-u terminalu ne piše `PS D:\Daniel\mikrokontroleri\pengy\pengy_c>`, ponovi `cd`.
+u terminalu ne piše `PS C:\Daniel\Projects\pengy\pengy_c>`, ponovi `cd`.
 
 ### 4.2 Ako PowerShell odbije da pokrene skriptu
 
@@ -250,6 +251,7 @@ Rešenja (dovoljno je jedno):
 | `ports.ps1` / `ports.cmd` | spisak COM portova; označi one koji liče na ESP32 | ne |
 | `run_tests_qemu.ps1` / `run_tests_qemu.cmd` | testovi logike u emulatoru | ne |
 | `make_release.py` | pravi OTA paket (manifest) od build-a | ne |
+| `ota_send.py` | proveri javno OTA izdanje; sa `--send` pošalje OTA komandu preko MQTT-a ([UPUTSTVO_OTA.md](UPUTSTVO_OTA.md)) | ne preko USB-a; sa `--send` uređaj preko interneta preuzima novu verziju |
 
 Parametri skripte `build.ps1`:
 
@@ -627,11 +629,13 @@ Na ovom računaru je već instaliran.
 
 Kad ploča već radi C++ firmware i povezana je na broker, nova verzija može da se pošalje
 bez kabla: poveća se `PROJECT_VER` u `CMakeLists.txt`, uradi build, `tools\make_release.py`
-napravi manifest, objavi se na GitHub i pošalje MQTT komanda. Ako nova verzija ne javi da
-radi, ploča se sama vrati na staru (rollback). Ceo postupak je u
-[README, deo „OTA izdanje"](../README.md#ota-izdanje).
+napravi manifest, objavi se na GitHub, a `tools\ota_send.py --send` pošalje MQTT komandu i
+prati odgovore. Ako nova verzija padne ili ne javi da radi, ploča se sama vrati na staru
+(rollback) i to prijavi (`rolled_back`). Ceo postupak, korak po korak:
+**[UPUTSTVO_OTA.md](UPUTSTVO_OTA.md)**.
 
-Pre prvog terenskog uređaja obavezan je **test povratka na lab ploči** (opisan u README).
+Test povratka je urađen na Ricu 2026-12-14; ponoviti ga pre važnih promena
+([UPUTSTVO_OTA.md, odeljak 8](UPUTSTVO_OTA.md#8-test-povratka-rollback)).
 
 ---
 
@@ -662,8 +666,8 @@ Pre prvog terenskog uređaja obavezan je **test povratka na lab ploči** (opisan
 
 ## 16. Šta nikad ne raditi
 
-- **Ne upisuj C++ firmware na terenske uređaje** (Rico, Kowalski) dok nije proveren na
-  lab ploči. USB je tada jedini način popravke, a uređaji su daleko.
+- **Ne upisuj C++ firmware na terenske uređaje** dok nije duže proveren na test ploči
+  (sada Rico). USB je tada jedini način popravke, a uređaji su daleko.
 - **Ne radi `-Erase` bez bekapa.** Briše config sa lozinkama i MicroPython.
 - **Ne dodaj `config\device\config.json` u Git.** Repozitorijum je javan.
 - **Ne koristi Git Bash** za ESP-IDF komande.
@@ -674,7 +678,7 @@ Pre prvog terenskog uređaja obavezan je **test povratka na lab ploči** (opisan
 ## 17. Podsetnik na jednoj strani
 
 ```powershell
-cd D:\Daniel\mikrokontroleri\pengy\pengy_c
+cd C:\Daniel\Projects\pengy\pengy_c
 
 .\tools\ports.ps1                                                     # koji je port?
 .\tools\build.ps1 -Target esp32s3                                     # samo build

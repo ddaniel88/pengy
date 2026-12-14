@@ -12,7 +12,7 @@ Lista konkretnih zadataka koji proizlaze iz ovog poređenja: [LISTA_ZADATAKA.md]
 | Pitanje | Odgovor |
 | --- | --- |
 | Koja verzija je bolje urađena? | **C++.** Skoro sve probleme nađene u Python verziji rešava sama arhitektura, a ne dodatne zakrpe. |
-| Koja je danas pouzdanija? | **Python**, jer jedina radi na terenu. C++ nije pokrenut ni na jednoj pravoj ploči. |
+| Koja je danas pouzdanija? | **Python**, jer jedina radi na terenu. C++ od 2026-12-14 radi samo na jednoj test ploči (Rico, na stolu): ~85 min bez greške, OTA i povratak provereni ([README, Dnevnik provera](../README.md#dnevnik-provera)). |
 | Šta koristiti? | **C++ kao cilj.** Terenske uređaje prebaciti tek posle lab provere ([LISTA_ZADATAKA.md](LISTA_ZADATAKA.md), deo A). Do tada Python ostaje na terenu bez refaktora. |
 | Zašto ne čekati dugo? | Prelazak traži **jedan USB upis po uređaju**, a fizički pristup uređajima postoji samo sada, u ranoj fazi. |
 
