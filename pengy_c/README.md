@@ -30,7 +30,7 @@ Detaljna dokumentacija:
 | MQTT | Jedan broker (`mqtt_primary`, HiveMQ, TLS **sa proverom sertifikata**). Keepalive, `status` = online/offline (retained, LWT). Bez buffera: ako nema veze, poruka se odbacuje. |
 | Agregat | Prosek minuta u prozoru od 10 min poravnatom po satu (:00, :10, ...). |
 | Sensor.Community | Poseban task, prosek minuta na 145 s, jedan pokušaj (PM X-Pin 1, meteo X-Pin 11). |
-| OTA | Cela slika firmware-a, A/B particije. Nova verzija se potvrđuje tek kad broker primi njenu boot poruku; inače bootloader vraća staru. |
+| OTA | Cela slika firmware-a, A/B particije. Nova verzija se potvrđuje tek kad broker primi njenu boot poruku; inače bootloader vraća staru, a stara to prijavi kao `ota_status: rolled_back` (od `2026-12-14_05`). |
 | Oporavak | Task watchdog 60 s (sa core dump-om). Nema potvrđene MQTT poruke 30 min → restart. |
 | Dijagnostika | Boot: tačan razlog reseta (`brownout` ≠ `power_on`), sažetak pada iz core dump-a. Periodično: memorija, RSSI, brojači, stanje senzora. |
 | SPS30 dijagnostika i čišćenje | Od `2026-12-14_02`: MQTT komanda `sps30_diag` (`observe`, `restart`, `reset`, `clean`, `cancel`), ista poruka i isti izveštaj na `diag` kao u MicroPython-u, pa radi i `c3_mini/tools/rico_mqtt.py`. `clean` = daljinsko čišćenje ventilatora (0x5607), dozvoljeno tek posle isporučenog `observe` izveštaja iste sesije. Proba radi u tasku `sampler`; dok traje (i 40 s posle čišćenja) SPS30 PM izostaje iz minuta, meteo ostaje. Detalji: [OTA_KOMANDE.md](docs/OTA_KOMANDE.md#6-komanda-sps30_diag). |
@@ -154,7 +154,10 @@ projekat (sa direktnim `idf.py` treba ručno `idf.py reconfigure`).
 4. Prati `<base_topic>/<uid>/ota_status`:
    `accepted` → `downloading` → `rebooting` → posle boota `confirmed`.
    Moguće i: `up_to_date`, `rejected` (busy / trial_pending / no_manifest_url), `failed` + razlog
-   (`manifest_*`, `image_version_mismatch`, `size_mismatch`, `sha256_mismatch`, ...).
+   (`manifest_*`, `image_version_mismatch`, `size_mismatch`, `sha256_mismatch`, ...), a posle
+   neuspelog probnog boot-a (~10 min) `rolled_back` sa odbijenom verzijom u `detail`
+   (šalje ga stara verzija, ako je `2026-12-14_05` ili novija; boot `diag` tada ima i
+   `ota_last_invalid`).
 
 Provere pre aktivacije: tip uređaja, čip, format verzije, verzija novija od trenutne,
 HTTPS, verzija upisana u samoj slici = verzija iz manifesta, tačna veličina, SHA-256.
@@ -171,7 +174,7 @@ bolje privremeno zakomentarisati `send_boot_diag`), pošalji OTA i proveri da se
 | `<base>/<uid>/minute` | izlaz | `{"device","ts","data":{...}}` |
 | `<base>/<uid>/agg` | izlaz | `{"device","ts","minutes","count","data":{...}}` |
 | `<base>/<uid>/diag` | izlaz | `kind`: `boot`, `periodic`, `ping`, `sps30_diag` (izveštaj u `sensor_diagnostics.Sps30Sensor`) |
-| `<base>/<uid>/ota_status` | izlaz | `status`, `request_id`, `detail`, `fw` |
+| `<base>/<uid>/ota_status` | izlaz | `status` (`accepted`, `downloading`, `rebooting`, `confirmed`, `rolled_back`, `up_to_date`, `rejected`, `failed`), `request_id`, `detail`, `fw` |
 | `<base>/<uid>/status` | izlaz | `online` / `offline` (retained, LWT) |
 | `<base>/<uid>/cmd/...` | ulaz | `{"op":"ota"|"reboot"|"ping", "token", "request_id"}`; `{"op":"sps30_diag","token","action","test_id","seq"}` |
 
@@ -208,9 +211,11 @@ i na ploču: `cd test; idf.py -p COMx flash monitor`.
 | 2026-12-14 | Rico: zapažanja | S3 i reset preko EN pina prijavljuje kao `power_on` (`power_on` ≠ obavezno nestanak struje; brownout je poseban razlog). Backend upisuje i `cmd` poruke (sa tokenom) u `RawMqttMessages` i odbacuje ponovljene iste `status` poruke. Logovi: `c3_mini/deploy/rico-cpp-test-2026-12-14/` (nije u Git-u) |
 | 2026-12-14 | Rico: OTA sa privatnog repozitorijuma (`ddaniel88/pengy` je tada bio privatan) | `accepted` → `failed` `manifest_http_404` za < 1 s; ploča nastavlja rad bez restarta. Uređaj preuzima manifest bez prijave, pa **repozitorijum sa izdanjima mora biti javan** (isto važi i za MicroPython `ota.latest_manifest_url`) |
 | 2026-12-14 | Rico: **OTA `2026-12-14_02` → `_03`** (isti kod, nova verzija; `releases/esp32s3/` na `develop`, repozitorijum javan) | `accepted` → `downloading` (upis u `ota_1`) → `rebooting` za ~8 s; boot `_03` kao probni (`trial boot`), `reset_reason: software`, SPS30 `begin: ok`, MQTT posle ~21 s, `confirmed` posle 30 s; boot `diag`: `partition ota_1`, `ota_state valid`; minuti odmah nastavljaju |
-| 2026-12-14 | Rico: **test povratka**: `_04` napravljen sa zakomentarisanim `send_boot_diag(now)` (izmena nije commit-ovana; slika privremeno objavljena u cbc32fd i povučena u e47174a) | OTA `_03` → `_04` u `ota_0`; probni boot radi normalno (minuti stižu), ali bez boot `diag`-a nema potvrde; posle 601 s `trial not confirmed in time, rolling back` → bootloader pokreće `_03` iz `ota_1`, boot `diag` `fw _03`, `ota_1`, `valid`. **Zapažanje:** povratak se ne prijavljuje posebnom `ota_status` porukom; vidi se samo po tome što posle `rebooting` stiže boot `diag` sa starom verzijom |
+| 2026-12-14 | Rico: **test povratka**: `_04` napravljen sa zakomentarisanim `send_boot_diag(now)` (izmena nije commit-ovana; slika privremeno objavljena u cbc32fd i povučena u e47174a) | OTA `_03` → `_04` u `ota_0`; probni boot radi normalno (minuti stižu), ali bez boot `diag`-a nema potvrde; posle 601 s `trial not confirmed in time, rolling back` → bootloader pokreće `_03` iz `ota_1`, boot `diag` `fw _03`, `ota_1`, `valid`. **Zapažanje:** povratak se ne prijavljuje posebnom `ota_status` porukom; vidi se samo po tome što posle `rebooting` stiže boot `diag` sa starom verzijom (rešeno u `2026-12-14_05`: `rolled_back`, red ispod) |
 | 2026-12-14 | Rico: OTA kad je manifest jednak trenutnoj verziji | `accepted` → `up_to_date`, bez preuzimanja i restarta. Logovi OTA testa: `c3_mini/deploy/rico-cpp-test-2026-12-14/ota_*` |
-| — | `sps30_diag restart/reset/clean`, rad na terenskom napajanju, OTA za `esp32` (devkit) | **Nije provereno** |
+| 2026-12-14 | Rico: `sps30_diag` **sve akcije na pravom SPS30** (`2026-12-14_03`), jedna sesija `observe` → `restart` → `reset` → `clean`, pa nova sesija `observe` + `cancel` | Sve četiri faze `complete` (izveštaj posle 28 / 64 / 64 / 72 s), svaka 10/10 okvira, 0 CRC grešaka, status registar 0 pre i posle; `stop_sent`, `reset_sent`, `cleaning_command_sent` + 40 s smirivanja; `cancel` → `observe` `cancelled`. Dok faza traje SPS30 izostaje iz minuta: na Ricu (bez BME280) minut sa < 3 uzorka se ne šalje (jedan minut kod `restart`), što je predviđeno |
+| 2026-12-14 | `ota_status: rolled_back` + `ota_last_invalid` u boot diag-u (`2026-12-14_05`, ab83571): `request_id` i nova verzija u NVS tek pred restart u novu sliku; boot koji nije probni, a nađe zapis → `rolled_back` posle isporučenog boot diag-a, ponavljanje na 30 s, brisanje zapisa tek posle PUBACK-a | Build `esp32s3` i `esp32` bez upozorenja. Rico: OTA `_03` → `_05` → `confirmed` (prelaz sa starog NVS zapisa radi). Test povratka sa `_06` (bez boot diag-a, objavljen u 9a4bb7b, povučen u fd3cec9): posle 601 s povratak na `_05`, boot diag `ota_last_invalid: 2026-12-14_06`, 1 s kasnije `rolled_back` sa tačnim `request_id` i `detail`; posle `reboot` komande se **ne** ponavlja (zapis obrisan). Logovi: `c3_mini/deploy/rico-cpp-test-2026-12-14/sps30diag_rollback_*` |
+| — | Rad na terenskom napajanju, povratak posle pada nove verzije (scenario 2 iz A4: pad pri startu), OTA za `esp32` (devkit), dugo posmatranje (24–48 h) | **Nije provereno** |
 
 Ovaj fajl je mesto za dalje beleške o C++ verziji; `../c3_mini` se ne menja.
 

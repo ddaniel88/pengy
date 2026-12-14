@@ -115,7 +115,7 @@ flowchart TD
     BL -- "da" --> OLD["Pokreće prethodnu verziju"] --> APP
     BL -- "ne" --> APP["app_main"]
     APP --> W["Task WDT, NVS,<br/>razlog reseta, core dump"]
-    W --> OT["ota_init:<br/>da li je ovo probni boot?"]
+    W --> OT["ota_init:<br/>probni boot ili<br/>neprijavljen povratak?"]
     OT --> CF{"config.json ispravan?"}
     CF -- "ne" --> ERR["Režim greške config-a:<br/>LED brzo crveno, WDT radi,<br/>u probnom boot-u rollback posle 600 s"]
     CF -- "da" --> HW["Profil ploče, LED"]
@@ -126,7 +126,7 @@ flowchart TD
     MQ --> BD["Boot diag,<br/>čeka sat najviše 90 s"]
     BD --> ACK{"Broker potvrdio?"}
     ACK -- "ne, ponovo za 30 s" --> BD
-    ACK -- "da" --> OK["Core dump obrisan;<br/>probna verzija se potvrđuje<br/>posle 30 s rada"]
+    ACK -- "da" --> OK["Core dump obrisan;<br/>probna verzija se potvrđuje<br/>posle 30 s rada;<br/>posle povratka: rolled_back"]
 ```
 
 ## 5. OTA nadogradnja
@@ -163,10 +163,17 @@ sequenceDiagram
                 O-->>B: rebooting
                 O->>L: postavlja novi slot i restartuje
                 L->>M: pokreće novu verziju (pending_verify)
-                M-->>B: boot diag
-                B-->>M: PUBACK
-                M->>M: 30 s rada, potvrda verzije
-                M-->>B: ota_status confirmed
+                alt nova verzija radi
+                    M-->>B: boot diag
+                    B-->>M: PUBACK
+                    M->>M: 30 s rada, potvrda verzije
+                    M-->>B: ota_status confirmed
+                else pad, WDT ili nema potvrde za 600 s
+                    L->>M: pokreće prethodnu verziju
+                    M-->>B: boot diag (stari fw, ota_last_invalid)
+                    B-->>M: PUBACK
+                    M-->>B: ota_status rolled_back (na 30 s do PUBACK-a)
+                end
             end
         end
     end
@@ -186,7 +193,7 @@ stateDiagram-v2
     Upisana --> Proba: restart, bootloader pokreće novi slot
     Proba --> Vazeca: boot diag potvrđen i 30 s rada
     Proba --> Odbacena: pad, WDT ili nema potvrde za 600 s
-    Odbacena --> Stara: bootloader pokreće prethodni slot
+    Odbacena --> Stara: bootloader pokreće prethodni slot, ona šalje rolled_back
     Vazeca --> [*]
     Stara --> [*]
 ```

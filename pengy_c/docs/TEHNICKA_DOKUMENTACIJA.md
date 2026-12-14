@@ -566,7 +566,8 @@ ili `esp32`, pa isti config radi za obe vrste ploča.
    - `sha256` ima 64 heksadecimalne cifre.
 6. Ako verzija **nije novija** od trenutne, šalje `up_to_date` i staje. Novija znači veća po
    leksikografskom poređenju. Neispravna trenutna verzija se smatra starijom.
-7. Šalje `downloading`, a `request_id` upisuje u NVS da bi ga prijavio posle restarta.
+7. Šalje `downloading`. Tek kad je slika preuzeta i proverena (neposredno pre koraka 10), `request_id` i nova
+   verzija se upisuju u NVS, da bi se prijavili posle restarta (`confirmed` ili `rolled_back`).
 8. `esp_https_ota` preuzima sliku u drugi slot. Pre preuzimanja provere se:
    - **verzija upisana u samoj slici** (`esp_app_desc`) mora biti jednaka verziji iz
      manifesta;
@@ -589,6 +590,7 @@ ili `esp32`, pa isti config radi za obe vrste ploča.
 | `downloading` | Preuzimanje je počelo (`detail` = nova verzija). |
 | `rebooting` | Slika je proverena i postavljena za boot. |
 | `confirmed` | Nova verzija je posle restarta potvrdila da radi. |
+| `rolled_back` | Posle restarta radi prethodna verzija jer se nova nije potvrdila (`detail` = odbijena verzija, `fw` = stara). Od `2026-12-14_05`. |
 | `rejected` | `detail`: `no_manifest_url`, `trial_pending`, `busy`, `no_memory`. |
 | `failed` | `detail` je razlog iz donje liste. |
 
@@ -622,7 +624,13 @@ Uključeno je `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. Nova verzija se pokreće 
   - ako nova verzija nema ispravan config: režim greške konfiguracije nikad ne potvrđuje
     verziju.
 - Dok traje probni boot, nova OTA komanda se odbija (`trial_pending`).
-- Stanje se vidi u boot diag-u (`ota_state`, `partition`).
+- **Prijava povratka** (od `2026-12-14_05`): zapis u NVS-u (`ota_req` = `request_id`,
+  `ota_ver` = nova verzija) upisuje se neposredno pre restarta u novu sliku i briše kad se
+  ona potvrdi. Boot koji nije probni, a nađe taj zapis, znači da se nova slika nikad nije
+  potvrdila. Tada se, kad broker potvrdi boot diag, šalje `ota_status: rolled_back`
+  (`detail` = odbijena verzija), ponavlja na 30 s do PUBACK-a, i tek tada briše zapis.
+  Prijavu šalje verzija na koju se uređaj vratio, pa je nema ako je ona starija od `_05`.
+- Stanje se vidi u boot diag-u (`ota_state`, `partition`, `ota_last_invalid`).
 
 ### 10.6 Izdavanje nove verzije
 
@@ -693,6 +701,7 @@ potvrdi, a ako sat nije podešen, čeka ga najviše 90 s uptime-a.
 | `reset_cause`, `reset_reason` | vidi [11](#11-pouzdanost-i-oporavak) |
 | `chip`, `board`, `idf` | čip, profil ploče iz configa, ESP-IDF verzija |
 | `partition`, `ota_state` | slot iz kog radi (`ota_0`/`ota_1`) i stanje (`valid`, `pending_verify`, …) |
+| `ota_last_invalid` | samo ako postoji: verzija slike koju je bootloader poslednju odbacio (`esp_ota_get_last_invalid_partition`); ostaje dok sledeći OTA ne prepiše tu particiju. Od `2026-12-14_05` |
 | `crash` | samo ako postoji core dump: `task`, `pc`, `cause`, `backtrace` (do 16 adresa) |
 
 Kad broker potvrdi boot diag, core dump se briše iz flash-a, da se isti pad ne bi prijavio

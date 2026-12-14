@@ -586,8 +586,9 @@ replaced with `esp32s3` or `esp32`, so the same config works for both board type
 6. If the version is **not newer** than the running one, it reports `up_to_date` and stops.
    Newer means greater by lexicographic comparison. An invalid current version counts as
    older.
-7. It reports `downloading` and stores `request_id` in NVS so it can report it after the
-   restart.
+7. It reports `downloading`. Only once the image is downloaded and verified (right before step 10) are
+   `request_id` and the new version stored in NVS, so they can be reported after the
+   restart (`confirmed` or `rolled_back`).
 8. `esp_https_ota` downloads the image into the other slot. Before the download, it checks:
    - the **version embedded in the image** (`esp_app_desc`) must equal the manifest version;
    - the size must fit in the slot.
@@ -609,6 +610,7 @@ replaced with `esp32s3` or `esp32`, so the same config works for both board type
 | `downloading` | Download started (`detail` = new version). |
 | `rebooting` | The image is verified and set for boot. |
 | `confirmed` | After the restart, the new version confirmed that it works. |
+| `rolled_back` | After the restart the previous version runs because the new one never confirmed itself (`detail` = rejected version, `fw` = old). Since `2026-12-14_05`. |
 | `rejected` | `detail`: `no_manifest_url`, `trial_pending`, `busy`, `no_memory`. |
 | `failed` | `detail` is one of the reasons below. |
 
@@ -642,7 +644,14 @@ state.
     `esp_ota_mark_app_invalid_rollback_and_reboot` itself;
   - if the new version has no valid config: configuration-error mode never confirms.
 - During a trial boot, a new OTA command is rejected (`trial_pending`).
-- The state is visible in the boot diag (`ota_state`, `partition`).
+- **Rollback report** (since `2026-12-14_05`): an NVS record (`ota_req` = `request_id`,
+  `ota_ver` = new version) is written right before the restart into the new image and
+  erased when it confirms itself. A boot that is not a trial but still finds the record
+  means the new image never confirmed. Once the broker acknowledges the boot diag,
+  `ota_status: rolled_back` is sent (`detail` = rejected version), repeated every 30 s
+  until PUBACK, and only then is the record erased. The report comes from the version the
+  device went back to, so there is none if that version is older than `_05`.
+- The state is visible in the boot diag (`ota_state`, `partition`, `ota_last_invalid`).
 
 ### 10.6 Releasing a new version
 
@@ -714,6 +723,7 @@ acknowledges it, and if the clock is not set, it waits for it for at most 90 s o
 | `reset_cause`, `reset_reason` | see [11](#11-reliability-and-recovery) |
 | `chip`, `board`, `idf` | chip, board profile from config, ESP-IDF version |
 | `partition`, `ota_state` | running slot (`ota_0`/`ota_1`) and its state (`valid`, `pending_verify`, …) |
+| `ota_last_invalid` | only if present: version of the image the bootloader last rejected (`esp_ota_get_last_invalid_partition`); stays until the next OTA overwrites that partition. Since `2026-12-14_05` |
 | `crash` | only if a core dump exists: `task`, `pc`, `cause`, `backtrace` (up to 16 addresses) |
 
 Once the broker acknowledges the boot diag, the core dump is erased from flash, so the same

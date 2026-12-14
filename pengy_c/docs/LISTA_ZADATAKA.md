@@ -17,13 +17,19 @@ Oznake:
 
 ### A. Pre prelaska terenskih uređaja na C++ (ovim redom)
 
-- [ ] **A1** 🔒 Prvi upis C++ firmware-a na lab S3 (COM12)
+- [x] **A1** 🔒 Prvi upis C++ firmware-a na lab S3 (COM12)
+  (2026-12-14 urađeno na Ricu, COM11, umesto na lab ploči)
 - [ ] **A2** Posmatranje lab ploče 24–48 h, uz test prekida Wi-Fi-ja i brokera
-- [ ] **A3** 🧭🔒 Odluka gde se objavljuju OTA izdanja, pa normalan OTA na lab ploči
+  (2026-12-14: Rico ~85 min bez greške; dugo posmatranje i testovi prekida otvoreni)
+- [x] **A3** 🧭🔒 Odluka gde se objavljuju OTA izdanja, pa normalan OTA na lab ploči
+  (2026-12-14: `pengy_c/releases/` na `develop`, repozitorijum javan; OTA na Ricu `confirmed`)
 - [ ] **A4** 🔒 Namerni rollback na lab ploči (dva scenarija)
-- [ ] **A5** 🔧 Prijava rollback-a (`ota_status: rolled_back`)
+  (2026-12-14: scenario 1 dva puta uspešno na Ricu; scenario 2, pad pri startu, otvoren)
+- [x] **A5** 🔧 Prijava rollback-a (`ota_status: rolled_back`)
+  (2026-12-14, `2026-12-14_05`; provereno na Ricu)
 - [ ] **A6** 🔧 SPS30: daljinsko čišćenje, status u boot diag-u, test dekodiranja
-  (delimično 2026-12-14: `sps30_diag` sa čišćenjem i statusom na zahtev; ostalo otvoreno)
+  (delimično 2026-12-14: `sps30_diag` sa čišćenjem i statusom na zahtev, sve akcije
+  provereno na pravom SPS30 na Ricu; status u boot diag-u i test dekodiranja otvoreni)
 - [ ] **A7** 🧭 Ploča sa pravim SPS30 + BME280, paralelno sa Python uređajem
 - [ ] **A8** Potvrditi jedinicu pritiska za Sensor.Community (hPa ili Pa)
 - [ ] **A9** 🔧 Postupak prelaska terenskog uređaja i povratka na MicroPython
@@ -131,6 +137,11 @@ Oznake:
   4. U boot diag dodati `ota_last_invalid` (verzija odbijene slike).
   5. Nova `PROJECT_VER`, test u QEMU-u ako je moguće, a zatim provera kroz A4.
 - **Fajlovi:** `main/ota_update.*`, `main/diag.cpp`, `main/main.cpp`.
+- **Urađeno 2026-12-14 (`2026-12-14_05`, ab83571):** kao gore, uz jednu razliku: zapis u
+  NVS-u (`ota_req` + nova verzija `ota_ver`) upisuje se tek neposredno pre restarta u novu
+  sliku, ne pre preuzimanja, da reset tokom preuzimanja ne bi izgledao kao povratak.
+  Verzija u `detail` je iz NVS-a; `esp_ota_get_last_invalid_partition()` daje
+  `ota_last_invalid` u boot diag-u i verziju kad je zapis napravio stariji firmware.
 
 ### A6. SPS30: čišćenje, status i test dekodiranja 🔧
 
@@ -294,3 +305,8 @@ uz tvoje odobrenje:
 | 2026-11-26 | — | C++ komentari prevedeni na engleski, zagrade na svim telima `if`/`for`/`while`; build obe ploče i 27/27 testova | OK |
 | 2026-11-26 | A10 | Commit i push na `develop` (`1531966`, `23edc1e`); bez `config.json` i lokalnih arhiva | OK |
 | 2026-12-09 | — | Uputstva za build/upis: `docs/UPUTSTVO_BUILD_I_UPIS.md` (C++) i `c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md`; `build.ps1` dobio `-Erase`, `-Baud`, `-AppOnly` sa `erase-otadata`; nove skripte `ports.ps1`, `*.cmd`, `c3_mini/tools/mp_*.ps1` | build obe ploče preko `.ps1` i `.cmd` OK; upis i mpremote skripte **nisu probane na ploči** (provereni suvim prolazom) |
+| 2026-12-14 | A1, A2 | Rico (S3 N16R8, COM11): bekap configa, `erase-flash`, USB upis `2026-12-14_02`, ~85 min rada | 0 padova/brownout-a/prekida, minuti i `agg` bez rupa, SC 33/33; BME280 ne odgovara (hardver) |
+| 2026-12-14 | A3 | OTA preko `pengy_c/releases/` na `develop`: dok je repozitorijum bio privatan `manifest_http_404`; posle `_02` → `_03` | `confirmed`; ponovni zahtev `up_to_date` |
+| 2026-12-14 | A4 (scenario 1) | `_04`, pa `_06` bez boot diag-a | oba puta povratak posle 601 s |
+| 2026-12-14 | A5 | `rolled_back` + `ota_last_invalid` (`_05`) | stiže 1 s posle boot diag-a, ne ponavlja se posle restarta |
+| 2026-12-14 | A6 | `sps30_diag` `observe`/`restart`/`reset`/`clean`/`cancel` na pravom SPS30 | sve `complete` (odnosno `cancelled`), 0 CRC grešaka, status 0 |

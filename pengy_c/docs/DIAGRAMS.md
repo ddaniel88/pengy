@@ -116,7 +116,7 @@ flowchart TD
     BL -- "yes" --> OLD["Starts the previous version"] --> APP
     BL -- "no" --> APP["app_main"]
     APP --> W["Task WDT, NVS,<br/>reset reason, core dump"]
-    W --> OT["ota_init:<br/>is this a trial boot?"]
+    W --> OT["ota_init:<br/>trial boot, or a rollback<br/>not reported yet?"]
     OT --> CF{"config.json valid?"}
     CF -- "no" --> ERR["Config-error mode:<br/>LED fast red, WDT fed,<br/>on a trial boot rollback after 600 s"]
     CF -- "yes" --> HW["Board profile, LED"]
@@ -127,7 +127,7 @@ flowchart TD
     MQ --> BD["Boot diag,<br/>waits for the clock up to 90 s"]
     BD --> ACK{"Broker acknowledged?"}
     ACK -- "no, retry in 30 s" --> BD
-    ACK -- "yes" --> OK["Core dump erased;<br/>trial version confirmed<br/>after 30 s of uptime"]
+    ACK -- "yes" --> OK["Core dump erased;<br/>trial version confirmed<br/>after 30 s of uptime;<br/>after a rollback: rolled_back"]
 ```
 
 ## 5. OTA update
@@ -164,10 +164,17 @@ sequenceDiagram
                 O-->>B: rebooting
                 O->>L: set the new slot and restart
                 L->>M: start the new version (pending_verify)
-                M-->>B: boot diag
-                B-->>M: PUBACK
-                M->>M: 30 s of uptime, confirm version
-                M-->>B: ota_status confirmed
+                alt new version works
+                    M-->>B: boot diag
+                    B-->>M: PUBACK
+                    M->>M: 30 s of uptime, confirm version
+                    M-->>B: ota_status confirmed
+                else crash, WDT or no confirmation within 600 s
+                    L->>M: start the previous version
+                    M-->>B: boot diag (old fw, ota_last_invalid)
+                    B-->>M: PUBACK
+                    M-->>B: ota_status rolled_back (every 30 s until PUBACK)
+                end
             end
         end
     end
@@ -187,7 +194,7 @@ stateDiagram-v2
     Written --> Trial: restart, bootloader starts the new slot
     Trial --> Valid: boot diag acknowledged and 30 s of uptime
     Trial --> Rejected: crash, WDT or no confirmation within 600 s
-    Rejected --> Old: bootloader starts the previous slot
+    Rejected --> Old: bootloader starts the previous slot, it reports rolled_back
     Valid --> [*]
     Old --> [*]
 ```

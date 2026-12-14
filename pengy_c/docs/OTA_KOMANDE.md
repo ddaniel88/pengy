@@ -255,7 +255,7 @@ Napomena: `ota_state.json` se ne vidi preko MQTT-a. Čita se samo preko USB-a
 |---|---|---|
 | `op` | da | `"ota"` |
 | `token` | da | mora biti string jednak `security.ota_token` |
-| `request_id` | ne (preporučeno) | Vraća se u svakom `ota_status` odgovoru. Zadržavaju se samo znakovi `[A-Za-z0-9._:-]` (ostali se brišu), najviše 40 znakova. Pamti se u NVS, pa se vraća i u `confirmed` poruci posle restarta. |
+| `request_id` | ne (preporučeno) | Vraća se u svakom `ota_status` odgovoru. Zadržavaju se samo znakovi `[A-Za-z0-9._:-]` (ostali se brišu), najviše 40 znakova. Pamti se u NVS (neposredno pre restarta u novu sliku), pa se vraća i u `confirmed` ili `rolled_back` poruci posle restarta. |
 
 #### 3.2.1 Tok
 
@@ -270,8 +270,9 @@ Napomena: `ota_state.json` se ne vidi preko MQTT-a. Čita se samo preko USB-a
 6. `downloading`, pa slika ide u **drugu OTA particiju** (A/B). Proverava se da je
    verzija **unutar same slike** jednaka verziji iz manifesta, da je veličina tačna i
    da se SHA-256 sadržaja particije poklapa.
-7. Particija se postavlja za boot → `rebooting` → pauza 3 s (da status stigne do
-   brokera) → `esp_restart()`.
+7. Particija se postavlja za boot, `request_id` i nova verzija se upisuju u NVS (tek sada,
+   da reset tokom preuzimanja ne bi izgledao kao povratak) → `rebooting` → pauza 3 s
+   (da status stigne do brokera) → `esp_restart()`.
 8. Ako OTA traje duže od **15 min**, glavna petlja restartuje uređaj (zaštita od
    zaglavljivanja).
 
@@ -297,6 +298,7 @@ Svaka poruka (nije retained, QoS 1):
 | `rebooting` | slika je upisana i proverena; restart za 3 s | nova verzija |
 | `failed` | greška, uređaj ostaje na staroj verziji | kod greške (tabela ispod) |
 | `confirmed` | **posle restarta**: nova verzija je prošla probni boot | verzija koja je potvrđena (`fw` je tada već nova) |
+| `rolled_back` | **posle restarta**: nova verzija se nije potvrdila, radi prethodna (od `2026-12-14_05`) | odbijena verzija (`fw` je stara verzija koja sada radi) |
 
 **Očekivane sekvence:**
 
@@ -305,8 +307,9 @@ Uspeh:          accepted → downloading → rebooting → (restart, boot diag) 
 Već ažurno:     accepted → up_to_date
 Greška:         accepted → [downloading →] failed
 Odbijeno:       rejected
-Rollback:       accepted → downloading → rebooting → (restart) → … ništa …
-                → boot diag sa STARIM fw i ota_state "valid" (videti 3.2.4)
+Rollback:       accepted → downloading → rebooting → (restart u novu, ≤ 600 s probe,
+                restart u staru) → boot diag sa STARIM fw → rolled_back (videti 3.2.4)
+                (stara verzija starija od 2026-12-14_05 ne šalje rolled_back)
 Loš token, ota_enabled=false, retained: nikakav odgovor
 ```
 
@@ -358,8 +361,20 @@ Na uređaju: `"ota": {"manifest_url": "https://.../pengy_c/releases/{chip}/manif
   restartuje i bootloader vraća prethodnu verziju.
 - **Pad ili zaglavljivanje pre potvrde:** posle reseta bootloader takođe vraća
   prethodnu verziju.
-- Rollback ne šalje `ota_status`. Vidi se po boot `diag` poruci (`fw` = stara verzija,
-  `ota_state`, `partition`, `reset_reason`).
+- **Prijava povratka (od `2026-12-14_05`):** `request_id` i nova verzija se u NVS upisuju
+  neposredno pre restarta u novu sliku, a brišu se kad se ona potvrdi. Ako boot koji
+  **nije** probni i dalje nađe taj zapis, nova slika se nikad nije potvrdila (istekao rok
+  od 600 s, ili ju je bootloader odbacio posle pada, reseta ili nestanka struje u probi).
+  Tada stara verzija, posle isporučenog boot `diag`-a, šalje
+  `{"status": "rolled_back", "request_id": "…", "detail": "<odbijena verzija>", "fw": "<stara>"}`.
+  Ponavlja na 30 s dok broker ne potvrdi (PUBACK), pa tek onda briše zapis; ako se
+  restartuje pre toga, šalje ponovo posle sledećeg boot-a.
+- Prijavu šalje verzija **na koju se uređaj vratio**. Ako je ona starija od
+  `2026-12-14_05`, `rolled_back` ne stiže; tada se povratak vidi samo po boot `diag`-u
+  (`fw` = stara verzija, `partition`).
+- Boot `diag` od `2026-12-14_05` ima i `"ota_last_invalid"`: verziju slike koju je
+  bootloader poslednju odbacio (particija u stanju `invalid`/`aborted`). Polje ostaje u
+  svakom boot `diag`-u dok sledeći OTA ne prepiše tu particiju.
 - Boot `diag` sadrži `"ota_state"`: `valid` · `pending_verify` · `new` · `invalid` ·
   `aborted` · `undefined`, kao i `"partition"` (`ota_0`/`ota_1`).
 
@@ -655,7 +670,8 @@ PowerShell, JSON treba staviti u jednostruke navodnike.
 5. Komanda se šalje **bez retain-a**, sa ispravnim tokenom.
 6. Očekivani rezultat:
    - **C++:** `accepted` → `downloading` → `rebooting` → boot `diag` (novi `fw`,
-     `ota_state: pending_verify`) → `confirmed` posle ≥ 30 s.
+     `ota_state: pending_verify`) → `confirmed` posle ≥ 30 s. Ako umesto toga posle
+     ~10 min stigne boot `diag` sa starim `fw` i `rolled_back`, nova verzija nije radila.
    - **MicroPython:** nema potvrde prijema. Za ~1–3 min uređaj se restartuje, a boot
      `diag` stiže sa novim `fw`. Ako se ništa ne desi i `fw` ostane isti, OTA nije
      uspeo ili nema novije verzije (uzrok se vidi samo preko USB-a u
@@ -676,7 +692,7 @@ PowerShell, JSON treba staviti u jednostruke navodnike.
 | Polje verzije u manifestu | `firmware_version` | `version` |
 | Izvor manifesta | `manifest_url` → kanal beta/latest → ugrađeni URL | samo `ota.manifest_url` (sa `{chip}`); kanali se ignorišu |
 | HTTP manifesta | `http://` i `https://` | samo `https://` sa proverom sertifikata |
-| Status OTA preko MQTT-a | nema | `ota_status` sa `request_id` |
+| Status OTA preko MQTT-a | nema | `ota_status` sa `request_id`, uključujući `confirmed` i `rolled_back` posle restarta |
 | OTA blokira merenja | da (petlja stoji) | ne (zaseban task) |
 | Probni boot | 2 boota × 180 s, potvrda posle 30 s + diag | 600 s, potvrda posle 30 s + PUBACK boot diag |
 | `reboot` token | ne | da |
