@@ -252,6 +252,11 @@ Pravilo važi za MQTT, agregat i Sensor.Community, isto kao u MicroPython verzij
 > ograničava na 1000 i ne menja nulom. 0 i 1000 su ispravne vrednosti. Meteo polja istog
 > minuta se šalju normalno.
 
+Od `2026-12-14_01`: ako u nekom uzorku **PM1, PM2.5 i PM10 postoje i sva tri su strogo
+manja od 1 µg/m³**, PM grupa tog minuta se izostavlja na isti način. Tačno 1 je ispravno.
+Senzor bez nekog od ta tri kanala (npr. SDS011 bez PM1) nije obuhvaćen; PM1 se ne izmišlja.
+Mesto provere: `MinuteWindow::add()` u `main/logic/minute_window.cpp`.
+
 Agregat i SC prosek se računaju od poslatih minuta, pa odbačeni PM ne ulazi ni u njih.
 `Record.pm_rejected` beleži da je PM odbačen i ispisuje se u serijskom logu.
 

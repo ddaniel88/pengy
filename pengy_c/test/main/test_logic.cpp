@@ -115,9 +115,12 @@ void test_minute_nan_pm_drops_pm_group()
 
 void test_minute_zero_and_1000_are_valid()
 {
+    // Zero stays valid as long as not all of PM1, PM2.5 and PM10 are below 1.
     g_window.reset();
     for (int i = 0; i < 5; ++i) {
-        g_window.add(pm_sample(0.0));
+        Sample z = pm_sample(0.0);
+        z.set(Field::Pm10, 1.0);
+        g_window.add(z);
     }
     Record r = g_window.close(true);
     TEST_ASSERT_FALSE(r.pm_rejected);
@@ -131,6 +134,87 @@ void test_minute_zero_and_1000_are_valid()
     r = g_window.close(false);
     TEST_ASSERT_FALSE(r.pm_rejected);
     TEST_ASSERT_EQUAL_DOUBLE(1000.0, r.get(Field::Pm25));
+}
+
+Sample low_sample(double pm1, double pm25, double pm10, double temp = NAN)
+{
+    Sample s;
+    s.set(Field::Pm1, pm1);
+    s.set(Field::Pm25, pm25);
+    s.set(Field::Pm4, pm25);
+    s.set(Field::Pm10, pm10);
+    if (!std::isnan(temp)) {
+        s.set(Field::Temperature, temp);
+    }
+    return s;
+}
+
+void test_minute_all_three_below_one_drops_pm_group_keeps_meteo()
+{
+    g_window.reset();
+    for (int i = 0; i < 19; ++i) {
+        g_window.add(pm_sample(4.0, 21.0));
+    }
+    g_window.add(low_sample(0.2, 0.5, 0.99, 21.0));  // one sample with all three < 1
+    const Record r = g_window.close(true);
+    TEST_ASSERT_TRUE(r.pm_rejected);
+    TEST_ASSERT_FALSE(r.has_pm());
+    TEST_ASSERT_TRUE(r.has_field(Field::Temperature));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 21.0, r.get(Field::Temperature));
+}
+
+void test_minute_all_three_zero_drops_pm_group()
+{
+    g_window.reset();
+    g_window.add(low_sample(0.0, 0.0, 0.0));
+    const Record r = g_window.close(true);
+    TEST_ASSERT_TRUE(r.pm_rejected);
+    TEST_ASSERT_FALSE(r.has_any());  // nothing valid: payload is not sent
+}
+
+void test_minute_exactly_one_or_above_keeps_pm()
+{
+    const Sample cases[] = {
+        low_sample(1.0, 0.5, 0.5),
+        low_sample(0.5, 1.0, 0.5),
+        low_sample(0.5, 0.5, 1.0),
+        low_sample(0.0, 0.0, 1.01),
+        low_sample(0.0, 3.2, 0.0),
+    };
+    for (const Sample& s : cases) {
+        g_window.reset();
+        g_window.add(s);
+        const Record r = g_window.close(false);
+        TEST_ASSERT_FALSE(r.pm_rejected);
+        TEST_ASSERT_TRUE(r.has_field(Field::Pm1));
+        TEST_ASSERT_TRUE(r.has_field(Field::Pm25));
+        TEST_ASSERT_TRUE(r.has_field(Field::Pm10));
+    }
+}
+
+void test_minute_missing_channel_never_triggers_low_rule()
+{
+    // SDS011: only PM2.5 and PM10; PM1 is not invented.
+    g_window.reset();
+    Sample sds;
+    sds.set(Field::Pm25, 0.0);
+    sds.set(Field::Pm10, 0.0);
+    g_window.add(sds);
+    Record r = g_window.close(false);
+    TEST_ASSERT_FALSE(r.pm_rejected);
+    TEST_ASSERT_FALSE(r.has_field(Field::Pm1));
+    TEST_ASSERT_EQUAL_DOUBLE(0.0, r.get(Field::Pm25));
+
+    // No PM10 (e.g. a channel not read): the rule does not apply either.
+    g_window.reset();
+    Sample no10;
+    no10.set(Field::Pm1, 0.2);
+    no10.set(Field::Pm25, 0.2);
+    no10.set(Field::Pm4, 0.2);
+    g_window.add(no10);
+    r = g_window.close(false);
+    TEST_ASSERT_FALSE(r.pm_rejected);
+    TEST_ASSERT_TRUE(r.has_field(Field::Pm25));
 }
 
 void test_minute_reset_clears_rejection()
@@ -261,6 +345,10 @@ extern "C" void app_main(void)
     RUN_TEST(test_minute_one_bad_pm_drops_whole_pm_group_keeps_meteo);
     RUN_TEST(test_minute_nan_pm_drops_pm_group);
     RUN_TEST(test_minute_zero_and_1000_are_valid);
+    RUN_TEST(test_minute_all_three_below_one_drops_pm_group_keeps_meteo);
+    RUN_TEST(test_minute_all_three_zero_drops_pm_group);
+    RUN_TEST(test_minute_exactly_one_or_above_keeps_pm);
+    RUN_TEST(test_minute_missing_channel_never_triggers_low_rule);
     RUN_TEST(test_minute_reset_clears_rejection);
     RUN_TEST(test_minute_overflow_is_safe);
     RUN_TEST(test_minute_empty_sample_ignored);

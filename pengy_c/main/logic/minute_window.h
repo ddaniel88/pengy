@@ -4,6 +4,9 @@
 // minute is outside 0..1000 µg/m³ or is not a finite number, the whole PM group
 // of that minute is omitted. The value is not clamped to 1000 and not replaced with zero.
 // Meteo fields are still sent. 0 and 1000 are valid values.
+// Since 2026-12-14_01: if PM1, PM2.5 and PM10 are all present in a sample and all
+// strictly below 1 µg/m³, the whole PM group of that minute is omitted the same way.
+// Exactly 1 is valid; a sensor without one of the three channels is not affected.
 #pragma once
 
 #include "logic/measurement.h"

@@ -4,6 +4,7 @@
 
 namespace {
 constexpr double kPmMax = 1000.0;
+constexpr double kPmLow = 1.0;
 }
 
 bool pm_value_valid(double v)
@@ -63,6 +64,15 @@ void MinuteWindow::add(const Sample& s)
         if (s.has[f] && is_pm(static_cast<Field>(f)) && !pm_value_valid(s.value[f])) {
             pm_ok = false;
         }
+    }
+    // PM1, PM2.5 and PM10 all present and strictly below 1 µg/m³: reject the
+    // whole PM group as well. A missing channel never triggers this rule.
+    const int p1 = field_index(Field::Pm1);
+    const int p25 = field_index(Field::Pm25);
+    const int p10 = field_index(Field::Pm10);
+    if (pm_ok && s.has[p1] && s.has[p25] && s.has[p10] &&
+        s.value[p1] < kPmLow && s.value[p25] < kPmLow && s.value[p10] < kPmLow) {
+        pm_ok = false;
     }
     if (!pm_ok) {
         pm_rejected_ = true;

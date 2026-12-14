@@ -261,6 +261,11 @@ firmware:
 > clamped to 1000 and never replaced with zero. 0 and 1000 are valid values. Meteo fields of
 > the same minute are still published.
 
+Since `2026-12-14_01`: if in any sample **PM1, PM2.5 and PM10 are all present and all strictly
+below 1 µg/m³**, the PM group of that minute is omitted the same way. Exactly 1 is valid. A
+sensor without one of these three channels (e.g. SDS011 without PM1) is not affected; PM1 is
+never invented. Check location: `MinuteWindow::add()` in `main/logic/minute_window.cpp`.
+
 The aggregate and the SC average are computed from published minutes, so a rejected PM value
 never reaches them. `Record.pm_rejected` records that PM was rejected and is printed in the
 serial log.
