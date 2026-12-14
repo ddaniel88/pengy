@@ -903,15 +903,17 @@ ESP32 emulator**, with no board:
 QEMU is installed once: `python $env:IDF_PATH\tools\idf_tools.py install qemu-xtensa`. The
 same test app can also run on a board: `cd test; idf.py -p COMx flash monitor`.
 
-There are 27 tests (2026-11-26: **27/27 pass**).
+There are 31 tests (2026-11-26: 27/27 passed; after the PM < 1 rule, 2026-12-14: see README).
 
-`test_logic.cpp`, 15 tests:
+`test_logic.cpp`, 19 tests:
 - trimmed mean: constant input, one outlier, two values not trimmed;
 - PM bounds;
 - a normal minute;
 - one bad PM value drops the whole PM group but keeps meteo;
 - NaN;
 - 0 and 1000 are valid;
+- PM < 1 (since `2026-12-14_01`): all three below 1 drop the PM group but keep meteo; all three
+  zero; one channel exactly 1 or above 1 keeps PM; a missing channel (no PM1) never triggers the rule;
 - `reset` clears the rejection;
 - window overflow;
 - an empty sample;

@@ -882,15 +882,17 @@ emulatoru ESP32**, bez ploče:
 QEMU se instalira jednom: `python $env:IDF_PATH\tools\idf_tools.py install qemu-xtensa`.
 Ista test aplikacija može da radi i na ploči: `cd test; idf.py -p COMx flash monitor`.
 
-Pokriveno je 27 testova (2026-11-26: **27/27 prolazi**).
+Pokriveno je 31 test (2026-11-26: 27/27 prolazi; posle PM < 1 pravila, 2026-12-14: vidi README).
 
-`test_logic.cpp`, 15 testova:
+`test_logic.cpp`, 19 testova:
 - trimovani prosek: konstanta, jedan ekstrem, dve vrednosti bez trima;
 - granice PM-a;
 - normalan minut;
 - jedna loša PM vrednost odbacuje celu PM grupu a meteo ostaje;
 - NaN;
 - 0 i 1000 su ispravni;
+- PM < 1 (od `2026-12-14_01`): sva tri ispod 1 odbacuju PM grupu a meteo ostaje; sva tri nula;
+  jedan kanal tačno 1 ili iznad 1 zadržava PM; nedostajući kanal (bez PM1) nikad ne pokreće pravilo;
 - `reset` briše odbacivanje;
 - prepunjen prozor;
 - prazan uzorak;

@@ -25,7 +25,7 @@ Detaljna dokumentacija:
 | Deo | Ponašanje |
 | --- | --- |
 | Merenje | Task `sampler` na svake 3 s čita po jedan uzorak sa svakog senzora (bez dugih pauza). Na granici minuta po satu (12:34:00) računa trimovani prosek. |
-| PM pravilo | Ako je u minutu makar jedna PM vrednost van 0..1000 ili nije broj, ili su u nekom uzorku PM1, PM2.5 i PM10 sva tri prisutna i < 1 (od `2026-12-14_01`; tačno 1 prolazi, senzor bez sva tri kanala nije obuhvaćen), cela PM grupa tog minuta se izostavlja (MQTT, agregat, SC). Meteo ostaje. Isto kao MicroPython. |
+| PM pravilo | Ako je u minutu makar jedna PM vrednost van 0..1000 ili nije broj, ili su u nekom uzorku PM1, PM2.5 i PM10 sva tri prisutna i < 1 (od `2026-12-14_01`; tačno 1 prolazi, senzor bez sva tri kanala nije obuhvaćen), cela PM grupa tog minuta se izostavlja (MQTT, agregat, SC). Meteo ostaje. Isto kao MicroPython (PM < 1 deo je tamo na grani `micropython/pm-below-1`, ne na `develop`). |
 | MQTT | Jedan broker (`mqtt_primary`, HiveMQ, TLS **sa proverom sertifikata**). Keepalive, `status` = online/offline (retained, LWT). Bez buffera: ako nema veze, poruka se odbacuje. |
 | Agregat | Prosek minuta u prozoru od 10 min poravnatom po satu (:00, :10, ...). |
 | Sensor.Community | Poseban task, prosek minuta na 145 s, jedan pokušaj (PM X-Pin 1, meteo X-Pin 11). |
@@ -196,8 +196,8 @@ i na ploču: `cd test; idf.py -p COMx flash monitor`.
 | 2026-11-26 | Pravi firmware u QEMU-u sa primer configom | SPIFFS image ulazi u flash (`storage.bin`); dalji tok nije ocenjiv jer je računar tada bio preopterećen, a QEMU ionako ne emulira Wi-Fi |
 | 2026-11-26 | `tools/make_release.py` na S3 build-u | Čip i verzija pročitani iz slike, manifest ispravan |
 | 2026-11-26 | Komentari prevedeni na engleski, zagrade na svim `if`/`for`/`while` telima | Kod se token po token poklapa sa prethodnim, osim dodatih zagrada (mehanička provera); promenjena samo jedna log poruka. Ponovni build obe ploče bez upozorenja, iste veličine slika; 27/27 testova u QEMU-u |
-| 2026-12-14 | PM < 1 pravilo (`2026-12-14_01`) u `MinuteWindow::add()`; 4 nova Unity testa, izmenjen test nula | **Build i QEMU testovi NISU pokrenuti**: na računaru te sesije nije bilo ESP-IDF-a ni C++ kompajlera. Pre upisa pokrenuti `tools/build.ps1 -Target esp32s3` i `tools/run_tests_qemu.ps1` |
 | 2026-12-09 | `build.ps1` sa novim `-Erase`/`-Baud`/`-AppOnly` (erase-otadata), `ports.ps1`, `*.cmd` omotači | Build obe ploče preko `.ps1` i `.cmd` prolazi; provere parametara (`-Erase` bez `-Flash`, bez `-Port`) rade. **Upis na ploču ovim skriptama nije proban** (ploča nije bila priključena) |
+| 2026-12-14 | PM < 1 pravilo (`2026-12-14_01`) u `MinuteWindow::add()`; 4 nova Unity testa, test nula sada ima PM10 = 1 | ESP-IDF v5.5.6 (EIM): `tools/build.ps1 -Target esp32s3` prolazi, `pengy_c.bin` 1 075 120 B (74 % app particije slobodno), `minute_window.cpp` bez upozorenja; **31/31 testova u QEMU-u**. Upis na ploču nije rađen |
 | — | Rad na pravoj ploči (Wi-Fi, TLS, senzori, SC, OTA, rollback) | **Nije provereno** |
 
 Ovaj fajl je mesto za dalje beleške o C++ verziji; `../c3_mini` se ne menja.
