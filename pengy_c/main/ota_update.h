@@ -14,11 +14,14 @@
 #include <cstdint>
 #include <string>
 
-// Called once at startup; determines whether this is a trial boot.
+// Called once at startup (after NVS init); determines whether this is a trial boot,
+// or a boot after a rollback (an OTA image that was never confirmed).
 void ota_init();
 bool ota_trial_pending();
 
 // Called from the main loop. healthy = MQTT works (boot diag acknowledged).
+// Trial boot: confirms the image ("confirmed") or rolls back after 600 s.
+// Boot after a rollback: reports "rolled_back" once, detail = rejected version.
 void ota_trial_tick(bool healthy, uint32_t uptime_s);
 
 // Handles the OTA command. Starts OTA in a separate task or immediately reports
@@ -30,3 +33,6 @@ uint32_t ota_running_seconds();
 
 // "valid", "pending_verify", "new", "invalid", "aborted", "undefined"
 const char* ota_app_state();
+
+// Version of the image the bootloader last rejected (invalid/aborted partition), "" if none.
+const char* ota_last_invalid_version();

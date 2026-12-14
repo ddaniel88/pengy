@@ -136,6 +136,9 @@ std::string diag_boot_json(const AppConfig& cfg)
     cJSON_AddStringToObject(root, "idf", esp_get_idf_version());
     cJSON_AddStringToObject(root, "partition", esp_ota_get_running_partition()->label);
     cJSON_AddStringToObject(root, "ota_state", ota_app_state());
+    if (ota_last_invalid_version()[0] != '\0') {
+        cJSON_AddStringToObject(root, "ota_last_invalid", ota_last_invalid_version());
+    }
     if (s_has_coredump) {
         add_coredump(root);
     }

@@ -31,12 +31,25 @@ constexpr int kManifestMax = 4096;
 constexpr int kHttpTimeoutMs = 15000;
 constexpr uint32_t kTrialConfirmAfterS = 30;
 constexpr uint32_t kTrialGiveUpAfterS = 600;
+constexpr uint32_t kRolledBackRetryS = 30;
 const char* kNvsNamespace = "pengy";
 const char* kNvsRequestKey = "ota_req";
+const char* kNvsTargetKey = "ota_ver";  // version the device rebooted into for a trial
+
+// Written right before the reboot into a new image and erased when that image is
+// confirmed. Still present on a boot outside the trial means the new image never
+// confirmed itself: either it gave up after kTrialGiveUpAfterS, or the bootloader
+// discarded it (crash, reset or power loss during the trial).
 
 std::atomic<bool> s_running{false};
 std::atomic<uint32_t> s_started_s{0};
 bool s_trial = false;
+bool s_rolled_back = false;  // rollback detected at boot, "rolled_back" not acknowledged yet
+std::string s_rolled_back_from;
+std::string s_rolled_back_request;
+int s_rolled_back_msg = -1;
+uint32_t s_rolled_back_next_s = 0;
+std::string s_last_invalid;  // version in the partition the bootloader rejected, if any
 
 struct Job {
     std::string manifest_url;
@@ -50,8 +63,8 @@ struct Manifest {
     int size = 0;
 };
 
-// Status on <base>/<uid>/ota_status (not retained).
-void report(const std::string& request_id, const char* status, const char* detail = nullptr)
+// Status on <base>/<uid>/ota_status (not retained). Returns the MQTT message ID (< 0: not sent).
+int report(const std::string& request_id, const char* status, const char* detail = nullptr)
 {
     cJSON* root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "status", status);
@@ -68,37 +81,65 @@ void report(const std::string& request_id, const char* status, const char* detai
     }
     char* text = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
+    int msg_id = -1;
     if (text != nullptr) {
-        mqtt_publish("ota_status", text, false);
+        msg_id = mqtt_publish("ota_status", text, false);
         cJSON_free(text);
     }
     ESP_LOGI(TAG, "status=%s %s", status, detail ? detail : "");
+    return msg_id;
 }
 
-void save_request_id(const std::string& id)
+struct Pending {
+    bool present = false;
+    std::string request_id;
+    std::string version;
+};
+
+void save_pending(const std::string& id, const std::string& version)
 {
     nvs_handle_t h;
     if (nvs_open(kNvsNamespace, NVS_READWRITE, &h) != ESP_OK) {
         return;
     }
     nvs_set_str(h, kNvsRequestKey, id.c_str());
+    nvs_set_str(h, kNvsTargetKey, version.c_str());
     nvs_commit(h);
     nvs_close(h);
 }
 
+Pending read_pending()
+{
+    Pending p;
+    nvs_handle_t h;
+    if (nvs_open(kNvsNamespace, NVS_READONLY, &h) != ESP_OK) {
+        return p;
+    }
+    char buf[48] = {};
+    size_t len = sizeof buf;
+    if (nvs_get_str(h, kNvsTargetKey, buf, &len) == ESP_OK) {
+        p.present = true;
+        p.version = buf;
+    }
+    char id[48] = {};
+    len = sizeof id;
+    if (nvs_get_str(h, kNvsRequestKey, id, &len) == ESP_OK) {
+        p.request_id = id;
+    }
+    nvs_close(h);
+    return p;
+}
+
+// Returns the stored request ID and erases the whole pending record.
 std::string take_request_id()
 {
-    std::string id;
+    const std::string id = read_pending().request_id;
     nvs_handle_t h;
     if (nvs_open(kNvsNamespace, NVS_READWRITE, &h) != ESP_OK) {
         return id;
     }
-    char buf[48] = {};
-    size_t len = sizeof buf;
-    if (nvs_get_str(h, kNvsRequestKey, buf, &len) == ESP_OK) {
-        id = buf;
-    }
     nvs_erase_key(h, kNvsRequestKey);
+    nvs_erase_key(h, kNvsTargetKey);
     nvs_commit(h);
     nvs_close(h);
     return id;
@@ -296,14 +337,14 @@ void ota_task(void* arg)
             report(job->request_id, "up_to_date", m.version.c_str());
         } else {
             report(job->request_id, "downloading", m.version.c_str());
-            save_request_id(job->request_id);
             err = download_and_apply(m);
             if (err.empty()) {
+                // Only now: a reset during the download must not look like a rollback.
+                save_pending(job->request_id, m.version);
                 report(job->request_id, "rebooting", m.version.c_str());
                 vTaskDelay(pdMS_TO_TICKS(3000));  // so the status reaches the broker
                 esp_restart();
             }
-            take_request_id();  // failure: do not carry the ID over to the next boot
         }
     }
     if (!err.empty()) {
@@ -319,11 +360,27 @@ void ota_task(void* arg)
 
 void ota_init()
 {
+    const esp_partition_t* invalid = esp_ota_get_last_invalid_partition();
+    esp_app_desc_t desc = {};
+    if (invalid != nullptr && esp_ota_get_partition_description(invalid, &desc) == ESP_OK) {
+        s_last_invalid = desc.version;
+    }
+
     const esp_partition_t* running = esp_ota_get_running_partition();
     esp_ota_img_states_t state;
     if (esp_ota_get_state_partition(running, &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY) {
         s_trial = true;
         ESP_LOGW(TAG, "trial boot of %s, waiting for health check", esp_app_get_description()->version);
+        return;
+    }
+    const Pending p = read_pending();
+    if (p.present || !p.request_id.empty()) {
+        // Older firmware stored only the request ID; then the rejected partition tells the version.
+        s_rolled_back = true;
+        s_rolled_back_from = p.present ? p.version : s_last_invalid;
+        s_rolled_back_request = p.request_id;
+        ESP_LOGW(TAG, "rolled back: %s was not confirmed, running %s", p.version.c_str(),
+                 esp_app_get_description()->version);
     }
 }
 
@@ -335,6 +392,19 @@ bool ota_trial_pending()
 void ota_trial_tick(bool healthy, uint32_t uptime)
 {
     if (!s_trial) {
+        if (!s_rolled_back || !healthy) {
+            return;
+        }
+        if (s_rolled_back_msg > 0 && mqtt_acked(s_rolled_back_msg)) {
+            take_request_id();  // erased only once the broker has the report
+            s_rolled_back = false;
+            return;
+        }
+        if (uptime >= s_rolled_back_next_s) {
+            s_rolled_back_msg = report(s_rolled_back_request, "rolled_back",
+                                       s_rolled_back_from.empty() ? nullptr : s_rolled_back_from.c_str());
+            s_rolled_back_next_s = uptime + kRolledBackRetryS;
+        }
         return;
     }
     if (healthy && uptime >= kTrialConfirmAfterS) {
@@ -385,6 +455,11 @@ bool ota_running()
 uint32_t ota_running_seconds()
 {
     return s_running ? uptime_s() - s_started_s : 0;
+}
+
+const char* ota_last_invalid_version()
+{
+    return s_last_invalid.c_str();
 }
 
 const char* ota_app_state()
