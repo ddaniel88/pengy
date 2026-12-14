@@ -1,8 +1,8 @@
 {
   "device_type": "pengy-c",
   "chip": "esp32s3",
-  "version": "2026-12-14_07",
-  "url": "https://raw.githubusercontent.com/ddaniel88/pengy/refs/heads/develop/pengy_c/releases/esp32s3/pengy_c-esp32s3-2026-12-14_07.bin",
-  "size": 203312,
-  "sha256": "8bc1f479d0094a1c5ccaac0746a27454f88dc1178347a0669db83c528539275f"
+  "version": "2026-12-14_05",
+  "url": "https://raw.githubusercontent.com/ddaniel88/pengy/refs/heads/develop/pengy_c/releases/esp32s3/pengy_c-esp32s3-2026-12-14_05.bin",
+  "size": 1085632,
+  "sha256": "e5c6ea61220b8d71084ee0e9d039828b8def0e9197a2101692e719cb3aeaabae"
 }
