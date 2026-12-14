@@ -121,6 +121,13 @@ def begin_try_update():
     return state
 
 
+def set_request(request_id):
+    state = load_state()
+    state["request_id"] = request_id
+    state["last_error"] = None
+    save_state(state)
+
+
 def mark_successful(new_version):
     """
     Nova verzija je uspešno podignuta.

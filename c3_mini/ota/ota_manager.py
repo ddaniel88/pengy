@@ -14,6 +14,24 @@ from ota import ota_state
 MANIFEST_FILE = "ota_manifest.json"
 _feed = None
 HTTP_TIMEOUT = 15
+_status = None
+LEGACY_UPDATES = ("update_sensor_community.py", "update_pengy_api.py", "update_setup.py")
+
+
+def _emit(status, **details):
+    try:
+        if _status:
+            _status(status, details)
+    except Exception:
+        pass
+
+
+def _close_response(response):
+    try:
+        if response is not None:
+            response.close()
+    except Exception:
+        pass
 
 
 def _progress():
@@ -34,9 +52,11 @@ def _validate_manifest(manifest):
     paths = set()
     protected = ("boot.py", "ota_recovery.py", "config.json", "ota_state.json",
                  "ota_manifest.json", "ota_transaction.json", "sps30_command.json",
-                 "offline_buffer.jsonl")
+                 "offline_buffer.jsonl") + LEGACY_UPDATES
     total = 0
     for entry in files:
+        if not isinstance(entry, dict):
+            raise ValueError("Invalid OTA entry")
         path = entry.get("path")
         digest = entry.get("sha256", "")
         size = entry.get("size")
@@ -146,8 +166,8 @@ def _get_manifest_url(config=None):
     return DEFAULT_MANIFEST_URL
 
 
-def _download_manifest_http(url):
-    print("OTA: downloading manifest from", url)
+def _download_manifest_http(url, expected_sha256=None):
+    print("OTA: downloading manifest")
     resp = None
     try:
         gc.collect()
@@ -156,7 +176,7 @@ def _download_manifest_http(url):
         if resp.status_code != 200:
             print("OTA: manifest HTTP status:", resp.status_code)
             try:
-                resp.close()
+                _close_response(resp)
             except:
                 pass
             return None
@@ -169,13 +189,20 @@ def _download_manifest_http(url):
                 break
             length += len(chunk)
             if length > 32768:
-                resp.close()
+                _close_response(resp)
                 raise ValueError("OTA manifest too large")
             chunks.append(chunk)
             _progress()
-        text = b"".join(chunks).decode()
+        raw = b"".join(chunks)
+        if expected_sha256 is not None:
+            digest = "".join("{:02x}".format(b) for b in uhashlib.sha256(raw).digest())
+            if digest != expected_sha256:
+                ota_state.set_error("manifest_hash_mismatch")
+                _emit("failed", reason="manifest_hash_mismatch")
+                return None
+        text = raw.decode()
         try:
-            resp.close()
+            _close_response(resp)
         except:
             pass
 
@@ -199,8 +226,7 @@ def _download_manifest_http(url):
         gc.collect()
         return None
     finally:
-        if resp is not None:
-            resp.close()
+        _close_response(resp)
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +294,8 @@ def _download_file_http(file_entry):
     dir_name, base_name = _split_path(path)
     tmp_path = _join_path(dir_name, base_name + ".ota")
 
-    print("OTA: downloading file", path, "from", url)
+    print("OTA: downloading file", path)
+    _emit("downloading", path=path)
 
     try:
         gc.collect()
@@ -280,7 +307,7 @@ def _download_file_http(file_entry):
         return False
 
     if resp.status_code != 200:
-        resp.close()
+        _close_response(resp)
         return False
     try:
         parent = ""
@@ -289,7 +316,7 @@ def _download_file_http(file_entry):
             if not _exists(parent):
                 os.mkdir(parent)
     except Exception:
-        resp.close()
+        _close_response(resp)
         return False
 
     h = uhashlib.sha256()
@@ -309,13 +336,13 @@ def _download_file_http(file_entry):
                 f.write(chunk)
                 _progress()
         try:
-            resp.close()
+            _close_response(resp)
         except:
             pass
     except Exception as exc:
         print("OTA: file write failed for", path, ":", exc)
         try:
-            resp.close()
+            _close_response(resp)
         except:
             pass
         gc.collect()
@@ -436,9 +463,16 @@ def _do_update_with_manifest(manifest):
         total_size = _validate_manifest(manifest)
     except Exception as exc:
         print("OTA: manifest rejected:", exc)
+        ota_state.set_error("manifest_rejected")
+        _emit("failed", reason="manifest_rejected")
         return False
     if ota_recovery.pending():
         print("OTA: previous transaction not confirmed")
+        _emit("failed", reason="transaction_pending")
+        return False
+    if any(_exists(path) for path in LEGACY_UPDATES):
+        ota_state.set_error("legacy_update_pending")
+        _emit("failed", reason="legacy_update_pending")
         return False
     state = ota_state.load_state()
 
@@ -454,32 +488,39 @@ def _do_update_with_manifest(manifest):
     # ako je current_version "unknown" – tretiraj kao uvek starije
     if current_version != "unknown" and firmware_version <= current_version:
         print("OTA: no newer firmware:", firmware_version, "<=", current_version)
+        _emit("not_newer", version=firmware_version)
         return False
 
     if not _has_enough_space(total_size):
         print("OTA: not enough space for OTA.")
         ota_state.set_error("no_space")
+        _emit("failed", reason="no_space")
         return False
 
     # imamo novu verziju i mesta – krećemo
     ota_state.begin_download(firmware_version)
+    _emit("manifest_validated", version=firmware_version)
 
     ok = _download_all_files(manifest)
     if not ok:
         ota_state.set_error("download_failed")
+        _emit("failed", reason="download_failed")
         return False
 
     ota_state.begin_activate()
+    _emit("activating", version=firmware_version)
 
     try:
         ota_recovery.activate(manifest, _progress)
     except Exception as exc:
         print("OTA: activation rolled back or requires boot recovery:", exc)
         ota_state.set_error("activate_failed")
+        _emit("failed", reason="activate_failed")
         return False
 
     # sve fajlove smo aktivirali – prelazimo u TRY_UPDATE i reset
     ota_state.begin_try_update()
+    _emit("rebooting", version=firmware_version)
 
     print("OTA: update applied, resetting...")
     machine.reset()
@@ -489,23 +530,35 @@ def _do_update_with_manifest(manifest):
 # ---------------------------------------------------------------------------
 # Javni API
 
-def start_update(config=None, feed=None):
+def start_update(config=None, feed=None, request=None, on_status=None):
     """
     Glavni OTA ulaz:
       - skini manifest sa HTTP-a
       - uradi sve faze (download, activate, reset)
     """
-    global _feed
+    global _feed, _status
     _feed = feed
+    _status = on_status
     try:
-        url = _get_manifest_url(config)
-        manifest = _download_manifest_http(url)
+        # Preserve the active trial's request ID and state. A second command
+        # must not take credit when that earlier image is confirmed.
+        if ota_recovery.pending():
+            _emit("failed", reason="transaction_pending")
+            return False
+        request = request or {}
+        url = request.get("manifest_url") or _get_manifest_url(config)
+        ota_state.set_request(request.get("request_id"))
+        _emit("starting")
+        manifest = _download_manifest_http(url, request.get("manifest_sha256"))
         if not manifest:
-            ota_state.set_error("no_manifest")
+            if ota_state.load_state().get("last_error") != "manifest_hash_mismatch":
+                ota_state.set_error("no_manifest")
+                _emit("failed", reason="no_manifest")
             return False
         return _do_update_with_manifest(manifest)
     finally:
         _feed = None
+        _status = None
 
 
 def start_update_from_manifest():

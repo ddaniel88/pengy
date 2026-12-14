@@ -32,7 +32,7 @@ except ImportError:
     get_last_sc = None
 
 
-FIRMWARE_VERSION = "2026-11-13_01"
+FIRMWARE_VERSION = "2026-11-13_04"
 CONFIG_FILE = "config.json"
 UNIX_EPOCH_OFFSET = 946684800  # seconds from 1970 → 2000
 
@@ -650,6 +650,12 @@ def add_sensor_diagnostics(payload, manager):
             payload["sensor_diagnostics"] = snapshots
     except Exception:
         pass
+    try:
+        state = ota_state.load_state()
+        payload["ota"] = {k:state.get(k) for k in
+                          ("state","current_version","pending_version","last_error","request_id")}
+    except Exception:
+        pass
 
 
 def publish_sps30_capture(manager, ota_slot, uid, wdt=None):
@@ -708,13 +714,42 @@ def calculate_aggregated(measurements, agg_window):
 # OTA CYCLE HANDLER
 # ---------------------------------------------------------------------------
 
-def handle_ota_cycle(maintenance, config, wdt=None):
+def publish_ota_status(ota_slot, uid, report, wdt=None):
+    # Called from the main loop, never recursively from the MQTT callback.
+    # Best effort, no retained/offline queue and no mandatory reconnect.
+    if not ota_slot or not ota_slot.get("client"):
+        return False
+    try:
+        payload = {"device":uid,"fw":FIRMWARE_VERSION,"ota":report}
+        topic = "{}/{}/ota_status".format(ota_slot["cfg"]["base_topic"], uid)
+        wdt_feed(wdt)
+        _, ok, _, reconnected = _mqtt_publish_entry(
+            ota_slot, uid, topic, ujson.dumps(payload), retain=False,
+            msg_type="ota_status", from_flush=True)
+        if reconnected:
+            ota_slot["subscribed"] = False
+            maintenance = ota_slot.get("maintenance")
+            if maintenance:
+                _ensure_ota_subscribed(ota_slot, maintenance.config, maintenance.sensor_manager, uid)
+        wdt_feed(wdt)
+        return ok
+    except Exception:
+        return False
+
+
+def handle_ota_cycle(maintenance, config, wdt=None, ota_slot=None, uid=None):
     """
     Proverava da li je OTA zatražen i pokreće update.
     Ako OTA uspe → machine.reset() i ova funkcija se ne vraća.
     """
     if not maintenance:
         return
+
+    for _ in range(4):
+        report = maintenance.consume_ota_status()
+        if report is None:
+            break
+        publish_ota_status(ota_slot, uid, report, wdt)
 
     requested, ota_data = maintenance.consume_ota_request()
     if not requested:
@@ -723,7 +758,17 @@ def handle_ota_cycle(maintenance, config, wdt=None):
     print("[OTA] Update requested → running OTA")
     led_status.set_mode("OTA_IN_PROGRESS")
 
-    ok = ota_manager.start_update(config, feed=lambda: wdt_feed(wdt))
+    try:
+        ok = ota_manager.start_update(
+            config, feed=lambda: wdt_feed(wdt), request=ota_data,
+            on_status=lambda status, details: publish_ota_status(
+                ota_slot, uid, dict(details, request_id=ota_data["request_id"], status=status), wdt))
+    except Exception:
+        ok = False
+        publish_ota_status(ota_slot, uid, {"request_id":ota_data["request_id"],
+                                         "status":"failed","reason":"updater_exception"}, wdt)
+    finally:
+        maintenance.ota_active = False
 
     if ok:
         # OTA manager će resetovati uređaj.
@@ -744,6 +789,7 @@ def check_ota_trial(ota_slot, started_ms):
             and elapsed >= 30000):
         ota_state.mark_successful(FIRMWARE_VERSION)
         ota_recovery.confirm(FIRMWARE_VERSION)
+        return True
     elif elapsed >= 180000:
         # A live loop with broken connectivity also needs a bounded trial.
         print("[OTA] Trial has no confirmed command connection; retrying boot")
@@ -1213,10 +1259,13 @@ def main():
             # OTA cycle
             maintenance = ota_slot["maintenance"] if ota_slot else None
             diag_set_stage("OTA_CYCLE")
-            handle_ota_cycle(maintenance, config, wdt)
+            handle_ota_cycle(maintenance, config, wdt, ota_slot, uid)
             diag_set_stage("IDLE")
 
-            check_ota_trial(ota_slot, ota_health_start_ms)
+            if check_ota_trial(ota_slot, ota_health_start_ms):
+                publish_ota_status(ota_slot, uid,
+                    {"request_id":ota_state.load_state().get("request_id"),
+                     "status":"confirmed","version":FIRMWARE_VERSION}, wdt)
 
             request = maintenance.consume_sps30_request() if maintenance else None
             sps30_service.tick(sensor_manager, request, trim_extremes)

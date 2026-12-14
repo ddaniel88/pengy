@@ -22,20 +22,21 @@
 - Objedinjeni USB kit `.04`: 15 fajlova/140927 B, 126 host testova nad payload-om.
   Paket ZIP je izričita allowlist arhiva; privatni bekap/konfiguracija nisu u ZIP-u.
 
-## Odvojeni OTA razvoj — 2026-11-13
+## develop = glavna grana; OTA `.04` spojen — 2026-12-14
 
-- Lokalna Git grana `codex/ota-stability`, izdvojeni izvor
-  `deploy/ota-stability-2026-11-13/source/`. Glavni checkout ostaje develop i
-  izvršni `.01`; Kowalski `.01` USB/OTA ZIP-ovi i manifest nisu menjani.
-- Novi razvojni OTA `.04`: request ID i /ota_status, pinned per-device URL/hash,
-  retained/busy/trial zaštite i blokada legacy update_*.py zaobilaznice.
-  125 host testova; prava lab serija i odbijanje pogrešnog pin-a potvrđeni.
-- Rezervna COM12 je sada `.04` (ne `.01`), config identičan, svih 13 hash-eva i
-  compile provereni, trial confirmed. Koristiti lab verifier iz nove kopije;
-  stari `.01` verifier očekivano ne odgovara novom lab firmware-u.
-- Nema novog GitHub push-a niti OTA na Rico/Kowalski; privremeni lab server/
-  posmatrač zaustavljeni. Detalji: izdvojeni
-  `source/docs/OTA_STABILITY_2026-11-13.md` u navedenom deploy direktorijumu.
+- `origin/codex/ota-stability` (`2026-11-13_04`, verzija na Kowalskom) spojen je
+  merge-om u lokalni `develop`; develop je odsad glavna MicroPython grana.
+  Firmware fajlovi su identični `.04` (`main.py`, `maintenance_handler.py`,
+  `ota/ota_manager.py`, `ota/ota_state.py`); alati i dokumentacija sa develop-a
+  su zadržani. [Promene i dokazi OTA `.04`](docs/OTA_STABILITY_2026-11-13.md).
+- OTA `.04`: request ID i `/ota_status`, pinned per-device `manifest_url` +
+  `manifest_sha256`, odbijanje retained/busy/pogrešnog uređaja, blokada legacy
+  `update_*.py` zaobilaznice, OTA stanje u `/diag`. Ne poistovećivati PUBACK sa
+  potvrđenim update-om; pratiti `/ota_status`.
+- COM12 lab je `.04`, identitet 1cdbd45c00f8/pengy-lab-sps30-00f8; nije
+  produkcioni Kowalski. Nema push-a ni OTA-a u okviru ovog merge-a.
+- PM < 1 pravilo (`2026-12-14_01`) je na zasebnoj grani `micropython/pm-below-1`
+  (osnova `.04`) i nije deo ovog merge-a.
 
 ## Kowalski spreman USB upgrade / PM kanali — 2026-11-13
 
