@@ -8,8 +8,8 @@ MicroPython projekat u `../c3_mini` nije menjan.
 > **Status:** kompajlira se za obe ploče (ESP-IDF 5.5.6), testovi logike prolaze u
 > QEMU emulatoru, start bez konfiguracije proveren u QEMU-u. **Od 2026-12-14 radi na
 > pravoj ploči** (Rico, ESP32-S3 N16R8, ~85 min): Wi-Fi, TLS ka HiveMQ-u, SPS30,
-> Sensor.Community, `ping` i `sps30_diag observe` provereni. **OTA i rollback još nisu
-> provereni** na ploči; videti Dnevnik provera.
+> Sensor.Community, `ping`, `sps30_diag observe`, **OTA preko GitHub-a i automatski
+> povratak (rollback)** provereni; videti Dnevnik provera.
 
 Detaljna dokumentacija:
 - [docs/UPUTSTVO_BUILD_I_UPIS.md](docs/UPUTSTVO_BUILD_I_UPIS.md): build i upis na ploču korak po korak, za početnike (pojmovi, svaki korak, greške). Za MicroPython: [../c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md](../c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md)
@@ -206,7 +206,11 @@ i na ploču: `cd test; idf.py -p COMx flash monitor`.
 | 2026-12-14 | Rico: komande preko brokera | `ping` → `diag kind=ping` za ~1 s. `sps30_diag observe` **na pravom SPS30**: firmware senzora 2.2, serijski broj, `status_before/after` raw 0, 10/10 okvira, 0 CRC grešaka; minut tokom probe poslat sa 10 umesto 20 uzoraka (kako je predviđeno). `restart`/`reset`/`clean` nisu probani |
 | 2026-12-14 | Rico: BME280 na SDA 4 / SCL 5 | `bme280 begin: no response` na 0x76 i (privremenim configom) na 0x77, a SPS30 na istoj magistrali radi → **kvar hardvera** (modul/lem/kontakt); u bazi temperatura nestaje 14–15.11 još pod MicroPython-om. Firmware ponavlja `begin` na 30 s bez posledica; minuti idu samo sa PM-om |
 | 2026-12-14 | Rico: zapažanja | S3 i reset preko EN pina prijavljuje kao `power_on` (`power_on` ≠ obavezno nestanak struje; brownout je poseban razlog). Backend upisuje i `cmd` poruke (sa tokenom) u `RawMqttMessages` i odbacuje ponovljene iste `status` poruke. Logovi: `c3_mini/deploy/rico-cpp-test-2026-12-14/` (nije u Git-u) |
-| — | OTA, rollback, `sps30_diag restart/reset/clean`, rad na terenskom napajanju | **Nije provereno** |
+| 2026-12-14 | Rico: OTA sa privatnog repozitorijuma (`ddaniel88/pengy` je tada bio privatan) | `accepted` → `failed` `manifest_http_404` za < 1 s; ploča nastavlja rad bez restarta. Uređaj preuzima manifest bez prijave, pa **repozitorijum sa izdanjima mora biti javan** (isto važi i za MicroPython `ota.latest_manifest_url`) |
+| 2026-12-14 | Rico: **OTA `2026-12-14_02` → `_03`** (isti kod, nova verzija; `releases/esp32s3/` na `develop`, repozitorijum javan) | `accepted` → `downloading` (upis u `ota_1`) → `rebooting` za ~8 s; boot `_03` kao probni (`trial boot`), `reset_reason: software`, SPS30 `begin: ok`, MQTT posle ~21 s, `confirmed` posle 30 s; boot `diag`: `partition ota_1`, `ota_state valid`; minuti odmah nastavljaju |
+| 2026-12-14 | Rico: **test povratka**: `_04` napravljen sa zakomentarisanim `send_boot_diag(now)` (izmena nije commit-ovana; slika privremeno objavljena u cbc32fd i povučena u e47174a) | OTA `_03` → `_04` u `ota_0`; probni boot radi normalno (minuti stižu), ali bez boot `diag`-a nema potvrde; posle 601 s `trial not confirmed in time, rolling back` → bootloader pokreće `_03` iz `ota_1`, boot `diag` `fw _03`, `ota_1`, `valid`. **Zapažanje:** povratak se ne prijavljuje posebnom `ota_status` porukom; vidi se samo po tome što posle `rebooting` stiže boot `diag` sa starom verzijom |
+| 2026-12-14 | Rico: OTA kad je manifest jednak trenutnoj verziji | `accepted` → `up_to_date`, bez preuzimanja i restarta. Logovi OTA testa: `c3_mini/deploy/rico-cpp-test-2026-12-14/ota_*` |
+| — | `sps30_diag restart/reset/clean`, rad na terenskom napajanju, OTA za `esp32` (devkit) | **Nije provereno** |
 
 Ovaj fajl je mesto za dalje beleške o C++ verziji; `../c3_mini` se ne menja.
 
