@@ -8,6 +8,7 @@
 #include "logic/average_window.h"
 #include "logic/minute_window.h"
 #include "logic/version.h"
+#include "logic/wifi_watchdog.h"
 #include "unity.h"
 
 namespace {
@@ -330,6 +331,73 @@ void test_sps30_reset_only_after_delivered_restart();
 void test_sps30_rejected_frames_stay_in_raw_trace();
 void test_sps30_cancel_timeout_and_failed_clean();
 
+// --- Wi-Fi watchdog (escalation when Wi-Fi does not come back on its own) ---
+
+void test_wifi_watchdog_connected_does_nothing()
+{
+    WifiWatchdog w;
+    for (uint32_t t = 0; t < 2000; t += 10) {
+        TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(t, true, 0, 0)));
+    }
+    TEST_ASSERT_EQUAL_UINT32(0, w.down_seconds(2000));
+}
+
+void test_wifi_watchdog_restarts_interface_after_five_failures()
+{
+    WifiWatchdog w;
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(100, true, 3, 100)));
+    // outage starts at 4 failures (the drop itself); five more failed attempts -> restart
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(101, false, 4, 101)));
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(110, false, 7, 110)));
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(115, false, 8, 115)));
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::RestartInterface), static_cast<int>(w.tick(120, false, 9, 120)));
+    // counting starts again: the next restart after five more
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(130, false, 13, 130)));
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::RestartInterface), static_cast<int>(w.tick(140, false, 14, 140)));
+}
+
+void test_wifi_watchdog_kicks_lost_retry()
+{
+    WifiWatchdog w;
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(10, false, 1, 10)));
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(99, false, 1, 10)));
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::Kick), static_cast<int>(w.tick(100, false, 1, 10)));
+    // after the kick wifi_link reports new activity -> quiet again
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(101, false, 1, 100)));
+    // activity time "from the future" (read between two clocks) is not a stall
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(102, false, 1, 103)));
+}
+
+void test_wifi_watchdog_reboots_after_ten_minutes()
+{
+    WifiWatchdog w;
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(1000, false, 0, 1000)));
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(1599, false, 0, 1590)));
+    TEST_ASSERT_EQUAL_UINT32(599, w.down_seconds(1599));
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::Reboot), static_cast<int>(w.tick(1600, false, 0, 1590)));
+}
+
+void test_wifi_watchdog_reconnect_resets_outage()
+{
+    WifiWatchdog w;
+    w.tick(0, false, 0, 0);
+    w.tick(500, false, 2, 500);
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(550, true, 2, 540)));
+    // a new outage counts from its own start, not from the first one
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(560, false, 3, 560)));
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::None), static_cast<int>(w.tick(1159, false, 3, 1150)));
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::Reboot), static_cast<int>(w.tick(1160, false, 3, 1150)));
+}
+
+void test_wifi_watchdog_reboot_wins_over_other_actions()
+{
+    WifiWatchdogConfig c;
+    c.reboot_after_s = 60;
+    WifiWatchdog w(c);
+    w.tick(0, false, 0, 0);
+    TEST_ASSERT_EQUAL(static_cast<int>(WifiAction::Reboot), static_cast<int>(w.tick(200, false, 50, 0)));
+}
+
 extern "C" void app_main(void)
 {
     UNITY_BEGIN();
@@ -370,6 +438,12 @@ extern "C" void app_main(void)
     RUN_TEST(test_version_format);
     RUN_TEST(test_version_newer);
     RUN_TEST(test_aqi_levels);
+    RUN_TEST(test_wifi_watchdog_connected_does_nothing);
+    RUN_TEST(test_wifi_watchdog_restarts_interface_after_five_failures);
+    RUN_TEST(test_wifi_watchdog_kicks_lost_retry);
+    RUN_TEST(test_wifi_watchdog_reboots_after_ten_minutes);
+    RUN_TEST(test_wifi_watchdog_reconnect_resets_outage);
+    RUN_TEST(test_wifi_watchdog_reboot_wins_over_other_actions);
     const int failures = UNITY_END();
     std::printf("PENGY_TESTS_DONE failures=%d\n", failures);
     for (;;) {

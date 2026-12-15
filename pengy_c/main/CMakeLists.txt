@@ -18,6 +18,7 @@ idf_component_register(
         "logic/average_window.cpp"
         "logic/minute_window.cpp"
         "logic/version.cpp"
+        "logic/wifi_watchdog.cpp"
         "sensors/bme280.cpp"
         "sensors/i2c_bus.cpp"
         "sensors/sds011.cpp"

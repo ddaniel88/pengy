@@ -3,7 +3,7 @@
 # OTA compares this string with the version in the manifest.
 cmake_minimum_required(VERSION 3.16)
 
-set(PROJECT_VER "2026-12-14_05")
+set(PROJECT_VER "2026-12-15_08")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(pengy_c)

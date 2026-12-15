@@ -10,7 +10,9 @@
 // SPS30 diagnostics ("sps30_diag"): the command is checked here (seq in NVS), the probe
 // runs in the sampler task, the report is sent here on diag (max. 3 attempts, 30 s apart).
 //
-// Recovery rule: no confirmed MQTT message for N minutes -> restart.
+// Recovery rules: no confirmed MQTT message for N minutes -> restart.
+// Wi-Fi does not come back -> new attempt / interface off-on / restart after 10 min
+// (logic/wifi_watchdog.h). Deliberate restarts are reported as restart_by in the boot diag.
 // Stall of any monitored task -> task watchdog -> core dump -> restart.
 
 #include <string>
@@ -33,6 +35,7 @@
 #include "led.h"
 #include "logic/aqi.h"
 #include "logic/average_window.h"
+#include "logic/wifi_watchdog.h"
 #include "mqtt_link.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -99,6 +102,7 @@ public:
             handle_commands(now);
             send_sps30_report(now);
             ota_trial_tick(boot_delivered_, now);
+            check_wifi(now);
             check_health(now);
             update_led();
         }
@@ -232,7 +236,7 @@ private:
             }
         }
         if (reboot_at_ != 0 && now >= reboot_at_) {
-            esp_restart();
+            diag_restart("command");
         }
     }
 
@@ -317,15 +321,34 @@ private:
     {
         if (ota_running()) {
             if (ota_running_seconds() > kOtaMaxSeconds) {
-                ESP_LOGE(TAG, "OTA hangs, restarting");
-                esp_restart();
+                diag_restart("ota_hang");
             }
             return;
         }
         const uint32_t limit = static_cast<uint32_t>(cfg_.no_publish_reboot_min) * 60;
         if (mqtt_seconds_since_ack() > limit) {
-            ESP_LOGE(TAG, "no confirmed MQTT publish for %u s, restarting", static_cast<unsigned>(limit));
-            esp_restart();
+            ESP_LOGE(TAG, "no confirmed MQTT publish for %u s", static_cast<unsigned>(limit));
+            diag_restart("no_mqtt_ack");
+        }
+    }
+
+    void check_wifi(uint32_t now)
+    {
+        if (ota_running()) {
+            return;  // the OTA has its own time limit (kOtaMaxSeconds)
+        }
+        switch (wifi_watchdog_.tick(now, wifi_connected(), wifi_failed_attempts(), wifi_last_activity_s())) {
+        case WifiAction::Kick:
+            wifi_kick();
+            break;
+        case WifiAction::RestartInterface:
+            wifi_restart_interface();
+            break;
+        case WifiAction::Reboot:
+            ESP_LOGE(TAG, "no Wi-Fi for %u s", static_cast<unsigned>(wifi_watchdog_.down_seconds(now)));
+            diag_restart("wifi_watchdog");
+        case WifiAction::None:
+            break;
         }
     }
 
@@ -357,6 +380,7 @@ private:
     bool boot_delivered_ = false;
     uint32_t boot_next_try_ = 0;
     uint32_t reboot_at_ = 0;
+    WifiWatchdog wifi_watchdog_;
 
     std::string sps30_report_;
     int sps30_attempts_ = 0;

@@ -208,6 +208,7 @@ for (;;) {
     handle_commands(now);                // ping / reboot / ota / sps30_diag
     send_sps30_report(now);              // SPS30 izveštaj iz sampler-a, do 3 pokušaja
     ota_trial_tick(boot_delivered_, now);// potvrda ili rollback nove verzije
+    check_wifi(now);                     // čuvar Wi-Fi-ja: novi pokušaj / gašenje-paljenje / restart
     check_health(now);                   // OTA predugo / nema MQTT potvrde -> restart
     update_led();
 }
@@ -365,7 +366,18 @@ po transakciji, glitch filter 7 i uključeni interni pull-up otpornici.
 - Režim je STA, uz skeniranje svih kanala. Kad više AP-ova ima isto ime, bira se najjači.
 - Štednja energije je isključena (`WIFI_PS_NONE`), kao u MicroPython verziji.
 - Posle prekida se ponovo povezuje preko `esp_timer`-a, sa pauzom 1, 2, 4… do 60 s. Pauza
-  se vraća na 1 s kad uređaj dobije IP adresu.
+  se vraća na 1 s kad uređaj dobije IP adresu. Ako drajver odbije pokušaj (`esp_wifi_connect`
+  vrati grešku, pa `STA_DISCONNECTED` ne stiže), sledeći pokušaj se ipak zakazuje (od
+  `2026-12-15_08`).
+- **Čuvar Wi-Fi-ja** (`logic/wifi_watchdog.*`, poziva ga glavna petlja, ne radi dok traje
+  OTA; od `2026-12-15_08`). Dodat posle 2026-12-15, kad je Kowalski 26 minuta bio bez
+  Wi-Fi-ja bez restarta, dok ga nismo ručno restartovali:
+  1. 90 s bez pokušaja i bez događaja prekida (izgubljen pokušaj) → odmah novi pokušaj;
+  2. 5 neuspelih pokušaja zaredom → Wi-Fi interfejs se gasi i pali (`esp_wifi_stop` +
+     `esp_wifi_start`), kao `sta.active(False/True)` u MicroPython-u posle
+     `wifi_fail_count >= 5`. Pauza između pokušaja ostaje, pa mrtav ruter ne izaziva
+     gašenje i paljenje svakog minuta;
+  3. 10 min bez Wi-Fi-ja → restart (`restart_by: wifi_watchdog` u boot diag-u).
 - Hostname se pravi od `device.uid`: mala slova, `[a-z0-9-]`, najviše 31 znak.
 
 ### 8.2 Vreme (`clock.*`)
@@ -666,6 +678,7 @@ Ceo postupak, za početnike, sa greškama i testom povratka: [UPUTSTVO_OTA.md](U
 | Senzor ne odgovara | 10 uzastopnih grešaka | ponovni `begin()` (bez RESET-a SPS30) |
 | Senzor nije pokrenut | `begin()` neuspešan | novi pokušaj na 30 s |
 | Wi-Fi prekid | `STA_DISCONNECTED` | ponovno povezivanje, pauza 1→60 s |
+| Wi-Fi se ne vraća | 90 s bez pokušaja / 5 neuspelih pokušaja / 10 min bez Wi-Fi-ja | novi pokušaj / gašenje i paljenje interfejsa / restart (`wifi_watchdog`), vidi [8.1](#81-wi-fi-wifi_link) |
 | MQTT prekid | esp-mqtt | ponovno povezivanje na 15 s |
 | Neispravan config | nema fajla, neispravan JSON, nedostaje obavezno polje | **režim greške konfiguracije**: LED brzo trepće crveno, ništa se ne šalje, WDT se hrani, a u probnom boot-u sledi rollback posle 600 s |
 
@@ -710,6 +723,7 @@ potvrdi, a ako sat nije podešen, čeka ga najviše 90 s uptime-a.
 | Polje | Opis |
 | --- | --- |
 | `reset_cause`, `reset_reason` | vidi [11](#11-pouzdanost-i-oporavak) |
+| `restart_by` | samo posle namernog restarta koji je firmware sam uradio (`reset_reason: software`): `wifi_watchdog`, `no_mqtt_ack`, `ota_hang` ili `command`. Čuva se u RTC memoriji, pa se gubi pri nestanku struje. Ne šalje se posle restarta koji sledi uspešan OTA. Od `2026-12-15_08` |
 | `chip`, `board`, `idf` | čip, profil ploče iz configa, ESP-IDF verzija |
 | `partition`, `ota_state` | slot iz kog radi (`ota_0`/`ota_1`) i stanje (`valid`, `pending_verify`, …) |
 | `ota_last_invalid` | samo ako postoji: verzija slike koju je bootloader poslednju odbacio (`esp_ota_get_last_invalid_partition`); ostaje dok sledeći OTA ne prepiše tu particiju. Od `2026-12-14_05` |
@@ -724,6 +738,9 @@ ponovo.
 | --- | --- |
 | `reset_cause_last`, `reset_reason_last` | razlog poslednjeg reseta |
 | `wifi_disconnects`, `mqtt_disconnects` | broj prekida od boot-a |
+| `wifi_failed` | neuspeli Wi-Fi pokušaji plus prekidi od boot-a (od `2026-12-15_08`) |
+| `wifi_iface_restarts` | koliko puta je čuvar Wi-Fi-ja ugasio i upalio interfejs (od `2026-12-15_08`) |
+| `wifi_last_reason` | kod razloga poslednjeg Wi-Fi prekida (`wifi_err_reason_t`, npr. 201 = AP nije nađen, 15 = pogrešna lozinka; 0 = još nije bilo; od `2026-12-15_08`) |
 | `mqtt_dropped` | poruke odbačene jer nije bilo veze |
 | `sc_ok`, `sc_fail` | uspešni i neuspešni SC POST-ovi |
 | `sensors.<ime>` | `started`, `ok`, `no_data`, `errors`, `restarts` |
@@ -1055,6 +1072,7 @@ bazom ne moraju da se menjaju. Promene su značenje `ts` i novo polje `count` u 
 | `main/board.*` | profili ploča i pinovi |
 | `main/clock.*` | SNTP, UTC sat, uptime |
 | `main/wifi_link.*` | Wi-Fi STA, ponovno povezivanje |
+| `main/logic/wifi_watchdog.*` | eskalacija kad se Wi-Fi ne vraća (bez ESP-IDF zavisnosti, testira se u QEMU-u) |
 | `main/mqtt_link.*` | MQTT veza, slanje, potvrde, prijem komandi |
 | `main/commands.*` | parsiranje komandi i proveru tokena |
 | `main/sps30_probe.*` | `sps30_diag`: sesija, faze, pravila, JSON izveštaj (bez ESP-IDF zavisnosti, testira se u QEMU-u) |

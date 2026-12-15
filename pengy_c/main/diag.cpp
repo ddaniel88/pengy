@@ -2,10 +2,12 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "cJSON.h"
 #include "clock.h"
 #include "esp_app_desc.h"
+#include "esp_attr.h"
 #include "esp_core_dump.h"
 #include "esp_heap_caps.h"
 #include "esp_idf_version.h"
@@ -26,6 +28,13 @@ const char* TAG = "diag";
 
 esp_reset_reason_t s_reason = ESP_RST_UNKNOWN;
 bool s_has_coredump = false;
+
+// Why the firmware restarted itself (diag_restart). RTC memory survives a software
+// restart but not a power loss; the magic number tells a real value from garbage.
+constexpr uint32_t kRestartMagic = 0x50524254;  // "PRBT"
+RTC_NOINIT_ATTR uint32_t s_restart_magic;
+RTC_NOINIT_ATTR char s_restart_why[24];
+char s_restart_by[24] = "";  // value from the previous run, for the boot diag
 
 const char* reason_name(esp_reset_reason_t r)
 {
@@ -121,8 +130,23 @@ std::string print(cJSON* root)
 void diag_init()
 {
     s_reason = esp_reset_reason();
+    if (s_reason == ESP_RST_SW && s_restart_magic == kRestartMagic) {
+        std::memcpy(s_restart_by, s_restart_why, sizeof s_restart_by);
+        s_restart_by[sizeof s_restart_by - 1] = '\0';
+    }
+    s_restart_magic = 0;
     s_has_coredump = (esp_core_dump_image_check() == ESP_OK);
-    ESP_LOGI(TAG, "reset reason: %s, core dump: %s", reason_name(s_reason), s_has_coredump ? "yes" : "no");
+    ESP_LOGI(TAG, "reset reason: %s%s%s, core dump: %s", reason_name(s_reason), s_restart_by[0] ? " by " : "",
+             s_restart_by, s_has_coredump ? "yes" : "no");
+}
+
+void diag_restart(const char* why)
+{
+    std::strncpy(s_restart_why, why, sizeof s_restart_why - 1);
+    s_restart_why[sizeof s_restart_why - 1] = '\0';
+    s_restart_magic = kRestartMagic;
+    ESP_LOGE(TAG, "restarting: %s", why);
+    esp_restart();
 }
 
 std::string diag_boot_json(const AppConfig& cfg)
@@ -131,6 +155,9 @@ std::string diag_boot_json(const AppConfig& cfg)
     add_common(root, cfg, "boot");
     cJSON_AddNumberToObject(root, "reset_cause", legacy_cause(s_reason));
     cJSON_AddStringToObject(root, "reset_reason", reason_name(s_reason));
+    if (s_restart_by[0] != '\0') {
+        cJSON_AddStringToObject(root, "restart_by", s_restart_by);
+    }
     cJSON_AddStringToObject(root, "chip", CONFIG_IDF_TARGET);
     cJSON_AddStringToObject(root, "board", cfg.board.c_str());
     cJSON_AddStringToObject(root, "idf", esp_get_idf_version());
@@ -152,6 +179,9 @@ std::string diag_periodic_json(const AppConfig& cfg, const char* kind)
     cJSON_AddNumberToObject(root, "reset_cause_last", legacy_cause(s_reason));
     cJSON_AddStringToObject(root, "reset_reason_last", reason_name(s_reason));
     cJSON_AddNumberToObject(root, "wifi_disconnects", wifi_disconnects());
+    cJSON_AddNumberToObject(root, "wifi_failed", wifi_failed_attempts());
+    cJSON_AddNumberToObject(root, "wifi_iface_restarts", wifi_interface_restarts());
+    cJSON_AddNumberToObject(root, "wifi_last_reason", wifi_last_reason());
     cJSON_AddNumberToObject(root, "mqtt_disconnects", mqtt_disconnects());
     cJSON_AddNumberToObject(root, "mqtt_dropped", mqtt_dropped());
     cJSON_AddNumberToObject(root, "sc_ok", sc_ok_count());

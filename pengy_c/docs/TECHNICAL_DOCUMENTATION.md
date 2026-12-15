@@ -213,7 +213,8 @@ for (;;) {
     send_periodic_diag(now);             // every periodic_diag_s
     handle_commands(now);                // ping / reboot / ota / sps30_diag
     send_sps30_report(now);              // SPS30 report from the sampler, up to 3 attempts
-    ota_trial_tick(boot_delivered_, now);// confirm or roll back a new version
+    ota_trial_tick(boot_delivered_, now);
+    check_wifi(now);                     // Wi-Fi watchdog: kick / interface off-on / restart// confirm or roll back a new version
     check_health(now);                   // OTA too long / no MQTT ack -> reboot
     update_led();
 }
@@ -381,7 +382,18 @@ transaction, glitch filter 7 and internal pull-ups enabled.
   strongest is chosen.
 - Power saving is off (`WIFI_PS_NONE`), as in the MicroPython firmware.
 - After a disconnect it reconnects via an `esp_timer`, with back-off 1, 2, 4… up to 60 s. The
-  back-off resets to 1 s once the device gets an IP address.
+  back-off resets to 1 s once the device gets an IP address. If the driver refuses an attempt
+  (`esp_wifi_connect` returns an error, so no `STA_DISCONNECTED` follows), the next attempt is
+  scheduled anyway (since `2026-12-15_08`).
+- **Wi-Fi watchdog** (`logic/wifi_watchdog.*`, called from the main loop, skipped while OTA
+  runs; since `2026-12-15_08`). Added after Kowalski on 2026-12-15 stayed without Wi-Fi for
+  26 min with no restart, until it was power-cycled by hand:
+  1. no attempt and no disconnect event for 90 s (a lost retry) → a new attempt at once;
+  2. 5 failed attempts in a row → Wi-Fi interface off and on (`esp_wifi_stop` +
+     `esp_wifi_start`), as `sta.active(False/True)` in MicroPython after
+     `wifi_fail_count >= 5`. The back-off is kept, so a dead access point does not cause
+     an off/on every minute;
+  3. 10 min without Wi-Fi → restart (`restart_by: wifi_watchdog` in the boot diag).
 - The hostname is derived from `device.uid`: lower case, `[a-z0-9-]`, at most 31 characters.
 
 ### 8.2 Time (`clock.*`)
@@ -688,6 +700,7 @@ Full step-by-step procedure (Serbian), with errors and the rollback test:
 | Sensor not responding | 10 consecutive errors | `begin()` again (no SPS30 RESET) |
 | Sensor not started | `begin()` failed | retry every 30 s |
 | Wi-Fi loss | `STA_DISCONNECTED` | reconnect, back-off 1→60 s |
+| Wi-Fi not coming back | 90 s with no attempt / 5 failed attempts / 10 min without Wi-Fi | new attempt / interface off-on / restart (`wifi_watchdog`), see [8.1](#81-wi-fi-wifi_link) |
 | MQTT loss | esp-mqtt | reconnect every 15 s |
 | Invalid config | missing file, invalid JSON, missing required field | **configuration-error mode**: LED blinks red quickly, nothing is sent, WDT is fed, and on a trial boot rollback follows after 600 s |
 
@@ -733,6 +746,7 @@ acknowledges it, and if the clock is not set, it waits for it for at most 90 s o
 | Field | Description |
 | --- | --- |
 | `reset_cause`, `reset_reason` | see [11](#11-reliability-and-recovery) |
+| `restart_by` | only after a deliberate restart by the firmware itself (`reset_reason: software`): `wifi_watchdog`, `no_mqtt_ack`, `ota_hang` or `command`. Kept in RTC memory, so it is lost on power loss. Not sent after the restart that follows a successful OTA. Since `2026-12-15_08` |
 | `chip`, `board`, `idf` | chip, board profile from config, ESP-IDF version |
 | `partition`, `ota_state` | running slot (`ota_0`/`ota_1`) and its state (`valid`, `pending_verify`, …) |
 | `ota_last_invalid` | only if present: version of the image the bootloader last rejected (`esp_ota_get_last_invalid_partition`); stays until the next OTA overwrites that partition. Since `2026-12-14_05` |
@@ -747,6 +761,9 @@ crash is not reported again.
 | --- | --- |
 | `reset_cause_last`, `reset_reason_last` | reason for the last reset |
 | `wifi_disconnects`, `mqtt_disconnects` | disconnects since boot |
+| `wifi_failed` | failed Wi-Fi attempts plus drops since boot (since `2026-12-15_08`) |
+| `wifi_iface_restarts` | how many times the Wi-Fi watchdog switched the interface off and on (since `2026-12-15_08`) |
+| `wifi_last_reason` | reason code of the last Wi-Fi disconnect (`wifi_err_reason_t`, e.g. 201 = AP not found, 15 = wrong password; 0 = none yet; since `2026-12-15_08`) |
 | `mqtt_dropped` | messages dropped because there was no connection |
 | `sc_ok`, `sc_fail` | successful and failed SC posts |
 | `sensors.<name>` | `started`, `ok`, `no_data`, `errors`, `restarts` |
@@ -1082,6 +1099,7 @@ in `agg`.
 | `main/board.*` | board profiles and pins |
 | `main/clock.*` | SNTP, UTC clock, uptime |
 | `main/wifi_link.*` | Wi-Fi STA and reconnection |
+| `main/logic/wifi_watchdog.*` | escalation when Wi-Fi does not come back (no ESP-IDF dependency, tested in QEMU) |
 | `main/mqtt_link.*` | MQTT connection, publishing, acknowledgements, command reception |
 | `main/commands.*` | command parsing and token check |
 | `main/sps30_probe.*` | `sps30_diag`: session, phases, rules, JSON report (no ESP-IDF dependency, tested in QEMU) |

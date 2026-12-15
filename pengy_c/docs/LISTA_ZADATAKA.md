@@ -45,6 +45,8 @@ Oznake:
 - [ ] **B6** 🔧 Sitnice iz pregleda koda (2026-11-26): `diag.cpp` poziva core dump funkcije
   bez `#if` (build bi pao samo ako se core dump isključi u `sdkconfig`); u `sds011.cpp` jedna
   `if` provera nikad ne može biti tačna (bezopasno, može da se ukloni)
+- [ ] **B7** 🔧 Čuvar Wi-Fi-ja (`2026-12-15_08`): urađeno u kodu, čeka OTA na Kowalskog i
+  posmatranje na terasi
 
 ### C. Alati, server i proces
 
@@ -248,6 +250,19 @@ MicroPython-u. Rezultat je u [README, Dnevnik provera](../README.md#dnevnik-prov
 - Ako HiveMQ ne radi duže vreme, uređaji se restartuju na 30 min. To je bezopasno, ali
   pravi šum u dijagnostici.
 - Ne menjati bez stvarnog problema, samo posmatrati.
+
+### B7. Čuvar Wi-Fi-ja 🔧
+
+- Povod: 2026-12-15 Kowalski (C++ `_05`, terasa) je od 10:39 do 11:05 (lokalno) bio bez
+  Wi-Fi-ja, LED je treptao crveno, restarta nije bilo; tek ručni restart ga je vratio.
+  MicroPython posle 5 neuspelih pokušaja gasi i pali interfejs, C++ to nije radio, a jedina
+  zaštita bio je restart posle 30 min bez MQTT potvrde.
+- `2026-12-15_08`: odbijen `esp_wifi_connect` više ne gubi sledeći pokušaj; čuvar
+  (`logic/wifi_watchdog.*`): 90 s bez pokušaja → novi pokušaj, 5 neuspeha → gašenje i
+  paljenje interfejsa, 10 min bez Wi-Fi-ja → restart. Boot diag dobija `restart_by`,
+  periodični diag `wifi_failed`, `wifi_iface_restarts`, `wifi_last_reason`. 6 novih QEMU testova.
+- Ostaje: na Kowalskom pratiti `wifi_iface_restarts` i `restart_by` u diag-u. Brownout
+  restarti od istog dana su odvojen problem (napajanje: dug ručno pravljen kabl).
 
 ### C1. Alat za slanje OTA komande 🔧
 
