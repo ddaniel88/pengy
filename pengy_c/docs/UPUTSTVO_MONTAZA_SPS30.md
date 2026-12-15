@@ -139,6 +139,8 @@ apsolutnih granica iz datasheet-a.
 
 Senzoru treba stabilnih 4.5–5.5 V i do 80 mA pri pokretanju ventilatora. Koristiti dobar
 punjač i kratak, dovoljno debeo kabl. Kod Kowalskog je to rešeno novim punjačem.
+Za duži kabl: 12 V do uređaja i buck modul na 5 V pored pločice, vidi
+[UPUTSTVO_NAPAJANJE.md](UPUTSTVO_NAPAJANJE.md).
 
 ## 5. Provera posle montaže
 

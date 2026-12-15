@@ -24,6 +24,7 @@ Detaljna dokumentacija:
 - [docs/IZVESTAJ_2026-11-26.md](docs/IZVESTAJ_2026-11-26.md): šta je urađeno i kako
 - [docs/POREDJENJE_PYTHON_I_CPP.md](docs/POREDJENJE_PYTHON_I_CPP.md): MicroPython i C++ verzija, ispravljeni problemi
 - [docs/LISTA_ZADATAKA.md](docs/LISTA_ZADATAKA.md): šta treba uraditi (lista za štikliranje)
+- [docs/UPUTSTVO_NAPAJANJE.md](docs/UPUTSTVO_NAPAJANJE.md): napajanje preko 12 V i buck modula (5 V) protiv brownout-a na dugom kablu: delovi, potrošnja, šema, sastavljanje
 - SPS30: [docs/UPUTSTVO_MONTAZA_SPS30.md](docs/UPUTSTVO_MONTAZA_SPS30.md) (montaža), [docs/UPUTSTVO_CISCENJE_SPS30.md](docs/UPUTSTVO_CISCENJE_SPS30.md) (čišćenje), [docs/ANALIZA_SPS30_KOWALSKI_I_RICO_2026-12-09.md](docs/ANALIZA_SPS30_KOWALSKI_I_RICO_2026-12-09.md) (analiza nula i niskih vrednosti)
 
 ## Šta radi
