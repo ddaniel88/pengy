@@ -10,6 +10,8 @@ MicroPython projekat u `../c3_mini` nije menjan.
 > pravoj ploči** (Rico, ESP32-S3 N16R8, ~85 min): Wi-Fi, TLS ka HiveMQ-u, SPS30,
 > Sensor.Community, `ping`, sve `sps30_diag` akcije, **OTA preko GitHub-a i automatski
 > povratak (rollback)**, i posle pada pri startu, provereni; videti Dnevnik provera.
+> **Od 2026-12-15 radi i na Kowalskom** (`pengy-wifi-kowalski-a9a4`, S3, terasa, terensko
+> napajanje): prvi C++ uređaj u produkciji, trenutno `2026-12-15_08` (čuvar Wi-Fi-ja).
 > OTA korak po korak: [docs/UPUTSTVO_OTA.md](docs/UPUTSTVO_OTA.md).
 
 Detaljna dokumentacija:
@@ -227,14 +229,26 @@ i na ploču: `cd test; idf.py -p COMx flash monitor`.
 | 2026-12-14 | `ota_status: rolled_back` + `ota_last_invalid` u boot diag-u (`2026-12-14_05`, ab83571): `request_id` i nova verzija u NVS tek pred restart u novu sliku; boot koji nije probni, a nađe zapis → `rolled_back` posle isporučenog boot diag-a, ponavljanje na 30 s, brisanje zapisa tek posle PUBACK-a | Build `esp32s3` i `esp32` bez upozorenja. Rico: OTA `_03` → `_05` → `confirmed` (prelaz sa starog NVS zapisa radi). Test povratka sa `_06` (bez boot diag-a, objavljen u 9a4bb7b, povučen u fd3cec9): posle 601 s povratak na `_05`, boot diag `ota_last_invalid: 2026-12-14_06`, 1 s kasnije `rolled_back` sa tačnim `request_id` i `detail`; posle `reboot` komande se **ne** ponavlja (zapis obrisan). Logovi: `c3_mini/deploy/rico-cpp-test-2026-12-14/sps30diag_rollback_*` |
 | 2026-12-14 | Rico: **povratak posle pada pri startu** (scenario 2 iz A4): `_07` = `_05` sa `abort()` kao prvom naredbom u `app_main` (izmena nije commit-ovana; slika objavljena u 4a71098, povučena u 9408cca) | OTA `_05` → `_07` u `ota_1`; `_07` pada posle ~1 s, core dump upisan, **bootloader odmah pokreće `_05`** iz `ota_0` (jedan restart, bez petlje). `_05`: boot diag sa `ota_last_invalid: 2026-12-14_07` i `crash` (task `main`, backtrace), core dump obrisan posle prijave, pa `rolled_back` (`detail` `_07`, tačan `request_id`); minuti nastavljaju. Backtrace dekodiran `.elf`-om `_07` → `app_main` (`main.cpp`), a `.elf`-om `_05` daje pogrešno mesto: **dekodirati `.elf`-om verzije iz `ota_last_invalid`**. `reset_reason` je bio `software`, a ne `panic`: test slika ima 203 KB jer je kompajler posle `abort()` izbacio skoro sav kod, uključujući ESP-IDF kod za razlog reseta, pa je ostao razlog prethodnog (OTA) restarta; prava verzija koja padne ima taj kod. Logovi: `c3_mini/deploy/rico-cpp-test-2026-12-14/crash_*` |
 | 2026-12-14 | `tools/ota_send.py` (samo standardna biblioteka) i [docs/UPUTSTVO_OTA.md](docs/UPUTSTVO_OTA.md) | Rico: provera bez slanja (javni manifest i `.bin` = lokalni), `--send` → `accepted` → `up_to_date` (izlaz 0), `--watch 70` prikazuje `minute`/`diag`/`status`, `--chip esp32` → 404 i ništa nije poslato (izlaz 1); token se ne ispisuje |
-| — | Rad na terenskom napajanju, OTA za `esp32` (devkit), dugo posmatranje (24–48 h) | **Nije provereno** |
+| 2026-12-15 | **Kowalski** (`pengy-wifi-kowalski-a9a4`, ESP32-S3 N16R8, CH343 na COM12): `erase-flash` i USB upis `2026-12-14_05` (`.bin` bajt po bajt isti kao objavljeni); config iz korisnikovog bekapa uz `ota.manifest_url` | Na stolu ~9 min: Wi-Fi, MQTT, minuti sa temperaturom (BME280 radi), redovi u `SensorReadings`, SC `X-Pin 1` i `X-Pin 11` HTTP 201 |
+| 2026-12-15 | Kowalski na terasi: isti Xiaomi adapter (5 V / 2 A) i ručno pravljen kabl ~2,5 m kao pod MicroPython-om, kondenzator na ploči | 3 restarta za 8 min, svi `reset_reason: brownout` (10:27, 10:32, 10:34 lokalno), posle toga stabilno. MicroPython je na istom napajanju imao ~1 restart u nekoliko dana sa `reset_cause` 1 i rupom od ~1 min; MicroPython brownout prijavljuje isto kao paljenje, pa su to verovatno bili isti padovi napona, samo neprimećeni. **Zaključak: napajanje na granici**; preporuka adapter 12 V + buck modul (5 V) pored senzora |
+| 2026-12-15 | Kowalski: od 10:39 do 11:05 (lokalno) bez Wi-Fi-ja, LED treptao crveno, **bez restarta**, dok ga korisnik nije ručno restartovao | Nije brownout (on uvek restartuje čip, a nijedan boot diag nije stigao). C++ nije imao gašenje i paljenje interfejsa kao MicroPython, a jedina zaštita bio je restart posle 30 min bez MQTT potvrde. Ispravljeno u `2026-12-15_08` |
+| 2026-12-15 | `2026-12-15_08` (4a02077): čuvar Wi-Fi-ja (`logic/wifi_watchdog.*`), odbijen `esp_wifi_connect` više ne gubi sledeći pokušaj, `restart_by` u boot diag-u, `wifi_failed`/`wifi_iface_restarts`/`wifi_last_reason` u periodičnom | Build `esp32s3` (1 087 040 B) i `esp32` bez upozorenja; **43/43 testova u QEMU-u** (6 novih) |
+| 2026-12-15 | Kowalski: **OTA `_05` → `_08`** (`tools/ota_send.py`, na terasi) | `accepted` → `downloading` → `rebooting` za 12 s, boot `_08` iz `ota_1`, `confirmed` posle ~35 s. Prvih 21 min: 0 Wi-Fi i MQTT prekida, SPS30 400/400, BME280 399/400, SC 16/16, heap stabilan. **Izgubljena 2 minuta** (11:24 i 11:25 lokalno), iako ih je ploča predala MQTT-u (`agg` `count: 7` za 7 mogućih minuta, `mqtt_dropped: 0`): zastoj mreže duži od 30 s, posle kog esp-mqtt briše nepotvrđene poruke (videti ograničenja). Poređenja radi, MicroPython je na istom mestu 7–14.12. isporučivao 97,9–99,9 % minuta dnevno |
+| — | OTA za `esp32` (devkit), dugo posmatranje (24–48 h; Kowalski na terasi od 2026-12-15) | **Nije provereno** |
 
 Ovaj fajl je mesto za dalje beleške o C++ verziji; `../c3_mini` se ne menja.
 
 ## Poznata ograničenja i otvorena pitanja
 
-- Provereno samo na jednoj ploči (Rico, S3), na stolu i sa USB napajanjem, kraće od 2 h
-  neprekidno (videti status gore i Dnevnik provera). ESP32 devkit nije proban.
+- Provereno na dve S3 ploče: Rico (sto, USB računara) i Kowalski (terasa, terensko
+  napajanje, od 2026-12-15). Dugo posmatranje tek počinje. ESP32 devkit nije proban.
+- **Nepotvrđene MQTT poruke žive 30 s.** esp-mqtt briše poruku iz outbox-a ako je broker
+  ne potvrdi za 30 s (`OUTBOX_EXPIRED_TIMEOUT_MS`, podrazumevano, nismo ga menjali). Zastoj
+  mreže duži od toga, bez prekida veze, gubi te minute, a `mqtt_dropped` ih ne broji
+  (Kowalski 2026-12-15: 2 minuta). Moglo bi da se produži na ~5 min preko `sdkconfig`
+  (`CONFIG_MQTT_USE_CUSTOM_CONFIG` + `CONFIG_MQTT_OUTBOX_EXPIRED_TIMEOUT_MS`, 16 KB outbox-a
+  je dovoljno) i da se brojanje doda preko `CONFIG_MQTT_REPORT_DELETED_MESSAGES`. Nije
+  hitno: MicroPython je gubio slično (videti LISTA_ZADATAKA, B8).
 - Jedinica pritiska za SC (hPa kao do sada ili Pa) nije potvrđena.
 - Config se menja samo preko USB-a (kao i do sada); nema daljinske izmene.
 - Ako uređaj nema ispravan config, LED brzo trepće crveno i ništa se ne šalje.

@@ -4,10 +4,10 @@ Ovaj dokument opisuje sve komande koje Pengy uređaj prima preko MQTT-a (OTA, re
 ping, SPS30 dijagnostika): kako se šalju, šta svaka radi, koja polja traži, šta uređaj
 odgovara i kako se prepoznaje uspeh ili greška. Pokriva obe verzije firmvera:
 
-- **MicroPython** (`c3_mini`, razvojna verzija `.01`): radi na uređajima na terenu
-  (Rico, Kowalski).
-- **C++ / ESP-IDF** (`pengy_c`): od 2026-12-14 radi na Ricu (test ploča); OTA, povratak i
-  sve komande tamo provereni. Postupak OTA-a korak po korak: [UPUTSTVO_OTA.md](UPUTSTVO_OTA.md).
+- **MicroPython** (`c3_mini`, razvojna verzija `.01`): radi na ostalim uređajima na terenu.
+  Rico i Kowalski su prešli na C++.
+- **C++ / ESP-IDF** (`pengy_c`): od 2026-12-14 radi na Ricu (test ploča), od 2026-12-15 na
+  Kowalskom (terasa; OTA `_05` → `_08` potvrđen); OTA, povratak i sve komande provereni. Postupak OTA-a korak po korak: [UPUTSTVO_OTA.md](UPUTSTVO_OTA.md).
 
 Sve je izvučeno iz koda (stanje 2026-12-09). Izvori su navedeni na kraju dokumenta.
 
@@ -415,7 +415,8 @@ Primer C++ odgovora (sadržaj je isti kao kod periodične `diag` poruke):
   "uptime_ms": 3601234, "heap_free": 7654321, "heap_min_free": 7600000,
   "heap_internal_free": 180000, "heap_internal_largest": 110000, "rssi": -61,
   "reset_cause_last": 1, "reset_reason_last": "power_on",
-  "wifi_disconnects": 0, "mqtt_disconnects": 0, "mqtt_dropped": 0,
+  "wifi_disconnects": 0, "wifi_failed": 0, "wifi_iface_restarts": 0, "wifi_last_reason": 0,
+  "mqtt_disconnects": 0, "mqtt_dropped": 0,
   "sc_ok": 58, "sc_fail": 0,
   "sensors": {"sps30": {"started": true, "ok": 600, "no_data": 0, "errors": 0, "restarts": 0}}
 }

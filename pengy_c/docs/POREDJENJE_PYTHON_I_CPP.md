@@ -107,7 +107,8 @@ Oznake: ✅ ispravljeno · ⚠️ delimično · ❌ nije · ➖ ne postoji u C++
 | --- | --- |
 | OTA greška ostaje na LED-u | ✅ |
 | LED pin 48 fiksan | ✅ profil ploče + `device.led_pin` |
-| `wifi_fail_count` je uvek 0 | ✅ `wifi_disconnects` broji prekide od boot-a |
+| `wifi_fail_count` je uvek 0 | ✅ `wifi_disconnects` broji prekide od boot-a; od `2026-12-15_08` i `wifi_failed`, `wifi_iface_restarts`, `wifi_last_reason` |
+| Gašenje i paljenje Wi-Fi interfejsa posle 5 neuspeha (MicroPython to ima) | ✅ od `2026-12-15_08` (čuvar Wi-Fi-ja), uz restart posle 10 min bez Wi-Fi-ja; pre toga C++ je samo ponavljao pokušaje (Kowalski 2026-12-15: 26 min bez veze) |
 | Isti pad 3 puta znači odmah reset | ➖ nema tog pravila; pad → core dump → restart |
 
 ## Šta C++ verzija nema ili još nije dokazala

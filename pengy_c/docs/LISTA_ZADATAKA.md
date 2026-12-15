@@ -20,7 +20,8 @@ Oznake:
 - [x] **A1** 🔒 Prvi upis C++ firmware-a na lab S3 (COM12)
   (2026-12-14 urađeno na Ricu, COM11, umesto na lab ploči)
 - [ ] **A2** Posmatranje lab ploče 24–48 h, uz test prekida Wi-Fi-ja i brokera
-  (2026-12-14: Rico ~85 min bez greške; dugo posmatranje i testovi prekida otvoreni)
+  (2026-12-14: Rico ~85 min bez greške; od 2026-12-15 Kowalski na terasi, terensko
+  napajanje; dugo posmatranje i testovi prekida otvoreni)
 - [x] **A3** 🧭🔒 Odluka gde se objavljuju OTA izdanja, pa normalan OTA na lab ploči
   (2026-12-14: `pengy_c/releases/` na `develop`, repozitorijum javan; OTA na Ricu `confirmed`)
 - [x] **A4** 🔒 Namerni rollback na lab ploči (dva scenarija)
@@ -45,8 +46,9 @@ Oznake:
 - [ ] **B6** 🔧 Sitnice iz pregleda koda (2026-11-26): `diag.cpp` poziva core dump funkcije
   bez `#if` (build bi pao samo ako se core dump isključi u `sdkconfig`); u `sds011.cpp` jedna
   `if` provera nikad ne može biti tačna (bezopasno, može da se ukloni)
-- [ ] **B7** 🔧 Čuvar Wi-Fi-ja (`2026-12-15_08`): urađeno u kodu, čeka OTA na Kowalskog i
-  posmatranje na terasi
+- [x] **B7** 🔧 Čuvar Wi-Fi-ja (`2026-12-15_08`, 4a02077; OTA na Kowalskog potvrđen
+  2026-12-15)
+- [ ] **B8** Opciono: duži rok za nepotvrđene MQTT poruke (sada 30 s) i njihovo brojanje
 
 ### C. Alati, server i proces
 
@@ -261,8 +263,21 @@ MicroPython-u. Rezultat je u [README, Dnevnik provera](../README.md#dnevnik-prov
   (`logic/wifi_watchdog.*`): 90 s bez pokušaja → novi pokušaj, 5 neuspeha → gašenje i
   paljenje interfejsa, 10 min bez Wi-Fi-ja → restart. Boot diag dobija `restart_by`,
   periodični diag `wifi_failed`, `wifi_iface_restarts`, `wifi_last_reason`. 6 novih QEMU testova.
-- Ostaje: na Kowalskom pratiti `wifi_iface_restarts` i `restart_by` u diag-u. Brownout
-  restarti od istog dana su odvojen problem (napajanje: dug ručno pravljen kabl).
+- 2026-12-15 11:23 (lokalno): OTA `_05` → `_08` na Kowalskom potvrđen (`ota_1`).
+- Dalje samo pratiti `wifi_iface_restarts`, `wifi_last_reason` i `restart_by` u diag-u.
+  Brownout restarti od istog dana su odvojen problem (napajanje: dug ručno pravljen kabl).
+
+### B8. Rok za nepotvrđene MQTT poruke (opciono)
+
+- esp-mqtt briše poruku koju broker ne potvrdi za 30 s (`OUTBOX_EXPIRED_TIMEOUT_MS`,
+  podrazumevano) i ne prijavljuje to, pa je `mqtt_dropped` ne broji. Na Kowalskom
+  2026-12-15 tako su nestala 2 minuta (11:24 i 11:25 lokalno) pri zastoju mreže bez prekida
+  veze; `agg` je imao `count: 7`, dakle ploča ih je izmerila i predala.
+- Moguće: `CONFIG_MQTT_USE_CUSTOM_CONFIG=y` + `CONFIG_MQTT_OUTBOX_EXPIRED_TIMEOUT_MS` na
+  ~300000 (16 KB outbox-a staje ~80 minutnih poruka), i `CONFIG_MQTT_REPORT_DELETED_MESSAGES`
+  da se brisanja broje u diag-u.
+- Korisnik (2026-12-15): ne izgleda kao nešto što mora da se uradi. MicroPython je na istom
+  mestu gubio 0,1–2 % minuta dnevno. Uraditi samo ako C++ bude gubio primetno više.
 
 ### C1. Alat za slanje OTA komande 🔧
 
@@ -359,3 +374,5 @@ uz tvoje odobrenje:
 | 2026-12-14 | C1, C3 | `tools/ota_send.py` i [UPUTSTVO_OTA.md](UPUTSTVO_OTA.md) | alat proveren na Ricu (provera, slanje, praćenje, 404) |
 | 2026-12-14 | C4, C5 | Čitanje produkcione baze | `cmd` sa tokenom se čuva; isti `status` se ne upisuje ponovo |
 | 2026-12-14 | C4 | Preskakanje `cmd` poruka u `pengy-mini-backend` i `pengy-backend` | testovi prolaze (68/68 QEMU, 184/184); C3 pločica **nije** ponovo upisana |
+| 2026-12-15 | A2 | Kowalski: USB upis `2026-12-14_05`, terasa | radi; 3 brownout restarta (napajanje), 26 min bez Wi-Fi-ja bez restarta |
+| 2026-12-15 | B7 | Čuvar Wi-Fi-ja, `restart_by`, nova Wi-Fi polja (`2026-12-15_08`), OTA na Kowalskog | 43/43 QEMU; OTA `confirmed`; prvih 21 min bez prekida, 2 minuta izgubljena u mreži (B8) |

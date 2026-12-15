@@ -9,9 +9,9 @@ primer i opis onoga što treba da vidiš na ekranu.
 Za MicroPython verziju (folder `c3_mini`) postupak je potpuno drugačiji i opisan je u
 [`../../c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md`](../../c3_mini/docs/UPUTSTVO_PRENOS_MICROPYTHON.md).
 
-> **Važno pre svega:** C++ verzija je od 2026-12-14 isprobana na jednoj pravoj ploči (Rico,
-> ESP32-S3, na stolu; videti [README](../README.md#dnevnik-provera)). Na terenske uređaje
-> (npr. Kowalski) ide tek po dogovoru i posle dužeg rada na test ploči. Upis C++ firmware-a
+> **Važno pre svega:** C++ verzija radi na pravim pločama od 2026-12-14 (Rico, ESP32-S3,
+> na stolu) i od 2026-12-15 na Kowalskom (terasa, prvi uređaj u produkciji); videti
+> [README](../README.md#dnevnik-provera). Na ostale terenske uređaje ide po dogovoru. Upis C++ firmware-a
 > **briše MicroPython i sve fajlove** sa ploče. Kad ploča već radi C++, nove verzije se šalju
 > bez kabla: [UPUTSTVO_OTA.md](UPUTSTVO_OTA.md).
 

@@ -408,7 +408,13 @@ keepalive i ponovno povezivanje.
 
 **Bez veze nema slanja.** Ako veza ne postoji u trenutku slanja, poruka se odbacuje
 (`mqtt_publish` vraća −1, a `mqtt_dropped` raste). Poruke koje su već u outbox-u esp-mqtt
-obrađuje po svojim pravilima.
+obrađuje po svojim pravilima: ponavlja ih dok broker ne potvrdi, ali poruku koja nije
+potvrđena za 30 s briše (`OUTBOX_EXPIRED_TIMEOUT_MS`, podrazumevana vrednost ESP-IDF-a). Takva
+poruka se **ne** broji u `mqtt_dropped`. Zastoj mreže duži od 30 s, bez prekida veze, zato
+gubi minute (Kowalski 2026-12-15: 2 minuta). Rok može da se produži u `sdkconfig`
+(`CONFIG_MQTT_USE_CUSTOM_CONFIG`, `CONFIG_MQTT_OUTBOX_EXPIRED_TIMEOUT_MS`), a brisanja da se
+broje preko `CONFIG_MQTT_REPORT_DELETED_MESSAGES` (događaj `MQTT_EVENT_DELETED`); za sada nije
+urađeno ([LISTA_ZADATAKA.md](LISTA_ZADATAKA.md), B8).
 
 Potvrde brokera (PUBACK) se pamte: poslednjih 16 `msg_id` i vreme poslednje potvrde. Na njima
 se zasniva potvrda boot diag-a i pravilo „nema potvrde N minuta → restart“.

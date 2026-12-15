@@ -424,7 +424,14 @@ reconnection itself.
 
 **No connection, no publishing.** If there is no connection when a message is published, it
 is dropped (`mqtt_publish` returns −1 and `mqtt_dropped` increases). Messages already in the
-outbox are handled by esp-mqtt according to its own rules.
+outbox are handled by esp-mqtt according to its own rules: they are retransmitted until the
+broker acknowledges them, but a message not acknowledged within 30 s is deleted
+(`OUTBOX_EXPIRED_TIMEOUT_MS`, the ESP-IDF default). Such a message is **not** counted in
+`mqtt_dropped`. A network stall longer than 30 s without a disconnect therefore loses minutes
+(Kowalski 2026-12-15: 2 minutes). The limit can be raised in `sdkconfig`
+(`CONFIG_MQTT_USE_CUSTOM_CONFIG`, `CONFIG_MQTT_OUTBOX_EXPIRED_TIMEOUT_MS`), and deletions can be
+counted with `CONFIG_MQTT_REPORT_DELETED_MESSAGES` (event `MQTT_EVENT_DELETED`); not done yet
+([LISTA_ZADATAKA.md](LISTA_ZADATAKA.md), B8).
 
 Broker acknowledgements (PUBACK) are recorded: the last 16 `msg_id` values and the time of
 the last acknowledgement. Boot-diag confirmation and the "no acknowledgement for N minutes →
