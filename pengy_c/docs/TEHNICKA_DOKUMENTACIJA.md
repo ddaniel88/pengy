@@ -410,11 +410,18 @@ keepalive i ponovno povezivanje.
 (`mqtt_publish` vraća −1, a `mqtt_dropped` raste). Poruke koje su već u outbox-u esp-mqtt
 obrađuje po svojim pravilima: ponavlja ih dok broker ne potvrdi, ali poruku koja nije
 potvrđena za 30 s briše (`OUTBOX_EXPIRED_TIMEOUT_MS`, podrazumevana vrednost ESP-IDF-a). Takva
-poruka se **ne** broji u `mqtt_dropped`. Zastoj mreže duži od 30 s, bez prekida veze, zato
-gubi minute (Kowalski 2026-12-15: 2 minuta). Rok može da se produži u `sdkconfig`
-(`CONFIG_MQTT_USE_CUSTOM_CONFIG`, `CONFIG_MQTT_OUTBOX_EXPIRED_TIMEOUT_MS`), a brisanja da se
-broje preko `CONFIG_MQTT_REPORT_DELETED_MESSAGES` (događaj `MQTT_EVENT_DELETED`); za sada nije
-urađeno ([LISTA_ZADATAKA.md](LISTA_ZADATAKA.md), B8).
+poruka se **ne** broji u `mqtt_dropped`, nego u `mqtt_expired` (od `2026-12-17_09`:
+`CONFIG_MQTT_REPORT_DELETED_MESSAGES=y` u `sdkconfig.defaults`, događaj `MQTT_EVENT_DELETED`).
+Zastoj mreže duži od 30 s, bez prekida veze, zato gubi minute. Rok može da se produži u
+`sdkconfig` (`CONFIG_MQTT_USE_CUSTOM_CONFIG`, `CONFIG_MQTT_OUTBOX_EXPIRED_TIMEOUT_MS`); za sada
+nije menjan ([LISTA_ZADATAKA.md](LISTA_ZADATAKA.md), B8).
+
+**Gde se poruka izgubila.** Brojači od boot-a u periodičnom `diag`-u važe kao
+`mqtt_enqueued = mqtt_acked + mqtt_expired + (poruke koje još čekaju u outbox-u)`. Ako u bazi
+nedostaje poruka, a `mqtt_expired` nije porastao i `mqtt_acked` raste normalno, broker ju je
+primio, pa se izgubila između brokera i servera. Ako je porastao `mqtt_expired`, izgubila se
+na uređaju. Brojači obuhvataju sve poruke (`minute`, `agg`, `diag`, `status`, ...), ne samo
+minute.
 
 Potvrde brokera (PUBACK) se pamte: poslednjih 16 `msg_id` i vreme poslednje potvrde. Na njima
 se zasniva potvrda boot diag-a i pravilo „nema potvrde N minuta → restart“.
@@ -748,6 +755,9 @@ ponovo.
 | `wifi_iface_restarts` | koliko puta je čuvar Wi-Fi-ja ugasio i upalio interfejs (od `2026-12-15_08`) |
 | `wifi_last_reason` | kod razloga poslednjeg Wi-Fi prekida (`wifi_err_reason_t`, npr. 201 = AP nije nađen, 15 = pogrešna lozinka; 0 = još nije bilo; od `2026-12-15_08`) |
 | `mqtt_dropped` | poruke odbačene jer nije bilo veze |
+| `mqtt_enqueued` | poruke primljene u MQTT outbox od boot-a (od `2026-12-17_09`) |
+| `mqtt_acked` | poruke koje je broker potvrdio (PUBACK) od boot-a (od `2026-12-17_09`) |
+| `mqtt_expired` | poruke koje je esp-mqtt obrisao jer ih broker nije potvrdio za 30 s (od `2026-12-17_09`) |
 | `sc_ok`, `sc_fail` | uspešni i neuspešni SC POST-ovi |
 | `sensors.<ime>` | `started`, `ok`, `no_data`, `errors`, `restarts` |
 

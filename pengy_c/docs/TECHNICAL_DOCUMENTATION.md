@@ -427,11 +427,18 @@ is dropped (`mqtt_publish` returns −1 and `mqtt_dropped` increases). Messages 
 outbox are handled by esp-mqtt according to its own rules: they are retransmitted until the
 broker acknowledges them, but a message not acknowledged within 30 s is deleted
 (`OUTBOX_EXPIRED_TIMEOUT_MS`, the ESP-IDF default). Such a message is **not** counted in
-`mqtt_dropped`. A network stall longer than 30 s without a disconnect therefore loses minutes
-(Kowalski 2026-12-15: 2 minutes). The limit can be raised in `sdkconfig`
-(`CONFIG_MQTT_USE_CUSTOM_CONFIG`, `CONFIG_MQTT_OUTBOX_EXPIRED_TIMEOUT_MS`), and deletions can be
-counted with `CONFIG_MQTT_REPORT_DELETED_MESSAGES` (event `MQTT_EVENT_DELETED`); not done yet
-([LISTA_ZADATAKA.md](LISTA_ZADATAKA.md), B8).
+`mqtt_dropped` but in `mqtt_expired` (since `2026-12-17_09`:
+`CONFIG_MQTT_REPORT_DELETED_MESSAGES=y` in `sdkconfig.defaults`, event `MQTT_EVENT_DELETED`).
+A network stall longer than 30 s without a disconnect therefore loses minutes. The limit can be
+raised in `sdkconfig` (`CONFIG_MQTT_USE_CUSTOM_CONFIG`, `CONFIG_MQTT_OUTBOX_EXPIRED_TIMEOUT_MS`);
+not changed so far ([LISTA_ZADATAKA.md](LISTA_ZADATAKA.md), B8).
+
+**Where a message got lost.** The since-boot counters in the periodic `diag` satisfy
+`mqtt_enqueued = mqtt_acked + mqtt_expired + (messages still waiting in the outbox)`. If a
+message is missing in the database while `mqtt_expired` did not grow and `mqtt_acked` grows
+normally, the broker received it and it was lost between the broker and the server. If
+`mqtt_expired` grew, it was lost on the device. The counters cover all messages (`minute`,
+`agg`, `diag`, `status`, ...), not only minutes.
 
 Broker acknowledgements (PUBACK) are recorded: the last 16 `msg_id` values and the time of
 the last acknowledgement. Boot-diag confirmation and the "no acknowledgement for N minutes →
@@ -772,6 +779,9 @@ crash is not reported again.
 | `wifi_iface_restarts` | how many times the Wi-Fi watchdog switched the interface off and on (since `2026-12-15_08`) |
 | `wifi_last_reason` | reason code of the last Wi-Fi disconnect (`wifi_err_reason_t`, e.g. 201 = AP not found, 15 = wrong password; 0 = none yet; since `2026-12-15_08`) |
 | `mqtt_dropped` | messages dropped because there was no connection |
+| `mqtt_enqueued` | messages accepted into the MQTT outbox since boot (since `2026-12-17_09`) |
+| `mqtt_acked` | messages acknowledged by the broker (PUBACK) since boot (since `2026-12-17_09`) |
+| `mqtt_expired` | messages esp-mqtt deleted because the broker did not acknowledge them within 30 s (since `2026-12-17_09`) |
 | `sc_ok`, `sc_fail` | successful and failed SC posts |
 | `sensors.<name>` | `started`, `ok`, `no_data`, `errors`, `restarts` |
 

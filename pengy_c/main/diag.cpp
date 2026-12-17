@@ -184,6 +184,9 @@ std::string diag_periodic_json(const AppConfig& cfg, const char* kind)
     cJSON_AddNumberToObject(root, "wifi_last_reason", wifi_last_reason());
     cJSON_AddNumberToObject(root, "mqtt_disconnects", mqtt_disconnects());
     cJSON_AddNumberToObject(root, "mqtt_dropped", mqtt_dropped());
+    cJSON_AddNumberToObject(root, "mqtt_enqueued", mqtt_enqueued_count());
+    cJSON_AddNumberToObject(root, "mqtt_acked", mqtt_acked_count());
+    cJSON_AddNumberToObject(root, "mqtt_expired", mqtt_expired_count());
     cJSON_AddNumberToObject(root, "sc_ok", sc_ok_count());
     cJSON_AddNumberToObject(root, "sc_fail", sc_fail_count());
 

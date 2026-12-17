@@ -45,3 +45,9 @@ uint32_t mqtt_seconds_since_ack();
 
 uint32_t mqtt_disconnects();
 uint32_t mqtt_dropped();
+
+// Counters since boot, for telling where a missing message got lost:
+// enqueued = acked + expired + still waiting in the outbox.
+uint32_t mqtt_enqueued_count();  // accepted into the outbox (QoS 1)
+uint32_t mqtt_acked_count();     // acknowledged by the broker (PUBACK)
+uint32_t mqtt_expired_count();   // deleted by esp-mqtt, not acknowledged within 30 s

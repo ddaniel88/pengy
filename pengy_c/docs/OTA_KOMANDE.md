@@ -417,6 +417,7 @@ Primer C++ odgovora (sadržaj je isti kao kod periodične `diag` poruke):
   "reset_cause_last": 1, "reset_reason_last": "power_on",
   "wifi_disconnects": 0, "wifi_failed": 0, "wifi_iface_restarts": 0, "wifi_last_reason": 0,
   "mqtt_disconnects": 0, "mqtt_dropped": 0,
+  "mqtt_enqueued": 74, "mqtt_acked": 74, "mqtt_expired": 0,
   "sc_ok": 58, "sc_fail": 0,
   "sensors": {"sps30": {"started": true, "ok": 600, "no_data": 0, "errors": 0, "restarts": 0}}
 }

@@ -29,11 +29,16 @@ std::atomic<bool> s_connected{false};
 std::atomic<uint32_t> s_last_ack_s{0};
 std::atomic<uint32_t> s_disconnects{0};
 std::atomic<uint32_t> s_dropped{0};
+// Since boot: enqueued = acked + expired + still waiting in the outbox.
+std::atomic<uint32_t> s_enqueued{0};
+std::atomic<uint32_t> s_acked_total{0};
+std::atomic<uint32_t> s_expired{0};
 std::atomic<int> s_acked[kAckRing];
 std::atomic<int> s_acked_pos{0};
 
 void remember_ack(int msg_id)
 {
+    ++s_acked_total;
     const int pos = s_acked_pos.fetch_add(1) % kAckRing;
     s_acked[pos] = msg_id;
     s_last_ack_s = uptime_s();
@@ -73,7 +78,9 @@ void on_event(void*, esp_event_base_t, int32_t id, void* data)
     case MQTT_EVENT_CONNECTED:
         ESP_LOGI(TAG, "connected");
         s_connected = true;
-        esp_mqtt_client_enqueue(s_client, s_status_topic.c_str(), "online", 0, 1, 1, true);
+        if (esp_mqtt_client_enqueue(s_client, s_status_topic.c_str(), "online", 0, 1, 1, true) >= 0) {
+            ++s_enqueued;
+        }
         esp_mqtt_client_subscribe(s_client, s_cmd_topic.c_str(), 1);
         break;
     case MQTT_EVENT_DISCONNECTED:
@@ -84,6 +91,12 @@ void on_event(void*, esp_event_base_t, int32_t id, void* data)
         break;
     case MQTT_EVENT_PUBLISHED:
         remember_ack(e->msg_id);
+        break;
+    case MQTT_EVENT_DELETED:
+        // Not acknowledged within OUTBOX_EXPIRED_TIMEOUT_MS (30 s): esp-mqtt gave up on it
+        // (needs CONFIG_MQTT_REPORT_DELETED_MESSAGES).
+        ++s_expired;
+        ESP_LOGW(TAG, "message %d expired unacknowledged", e->msg_id);
         break;
     case MQTT_EVENT_DATA:
         handle_data(e);
@@ -177,6 +190,8 @@ int mqtt_publish(const char* suffix, const char* payload, bool retain)
     const int id = esp_mqtt_client_enqueue(s_client, topic.c_str(), payload, 0, 1, retain ? 1 : 0, true);
     if (id < 0) {
         ++s_dropped;
+    } else {
+        ++s_enqueued;
     }
     return id;
 }
@@ -207,4 +222,19 @@ uint32_t mqtt_disconnects()
 uint32_t mqtt_dropped()
 {
     return s_dropped;
+}
+
+uint32_t mqtt_enqueued_count()
+{
+    return s_enqueued;
+}
+
+uint32_t mqtt_acked_count()
+{
+    return s_acked_total;
+}
+
+uint32_t mqtt_expired_count()
+{
+    return s_expired;
 }

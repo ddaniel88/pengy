@@ -22,6 +22,10 @@ CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
 
+# MQTT: post MQTT_EVENT_DELETED when esp-mqtt deletes a message that was not acknowledged
+# within 30 s, so it can be counted (mqtt_expired in diag)
+CONFIG_MQTT_REPORT_DELETED_MESSAGES=y
+
 # NTP: three servers, resynchronization every 1 h
 CONFIG_LWIP_SNTP_MAX_SERVERS=3
 CONFIG_LWIP_SNTP_UPDATE_DELAY=3600000

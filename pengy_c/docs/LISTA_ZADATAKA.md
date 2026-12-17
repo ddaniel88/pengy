@@ -49,6 +49,7 @@ Oznake:
 - [x] **B7** 🔧 Čuvar Wi-Fi-ja (`2026-12-15_08`, 4a02077; OTA na Kowalskog potvrđen
   2026-12-15)
 - [ ] **B8** Opciono: duži rok za nepotvrđene MQTT poruke (sada 30 s) i njihovo brojanje
+  (brojanje urađeno u `2026-12-17_09`, rok nije menjan)
 
 ### C. Alati, server i proces
 
@@ -278,6 +279,12 @@ MicroPython-u. Rezultat je u [README, Dnevnik provera](../README.md#dnevnik-prov
   da se brisanja broje u diag-u.
 - Korisnik (2026-12-15): ne izgleda kao nešto što mora da se uradi. MicroPython je na istom
   mestu gubio 0,1–2 % minuta dnevno. Uraditi samo ako C++ bude gubio primetno više.
+- 2026-12-17: analiza baze za 15–17.12. pokazuje da se deo minuta gubi između brokera i
+  servera. Backend se ponovo pretplaćuje, što se vidi po porukama sa `IsRetained` u rupama, a
+  16.12. ima rupe od 13–14 min bez MQTT prekida na uređaju. Za gornja 2 minuta od 15.12. to je
+  verovatnije objašnjenje od isteka u outbox-u. Zato je prvo urađeno **brojanje**
+  (`2026-12-17_09`): `mqtt_enqueued`, `mqtt_acked`, `mqtt_expired` u periodičnom `diag`-u.
+  Rok ostaje 30 s dok `mqtt_expired` ne pokaže da gubici nastaju na uređaju.
 
 ### C1. Alat za slanje OTA komande 🔧
 
@@ -376,3 +383,4 @@ uz tvoje odobrenje:
 | 2026-12-14 | C4 | Preskakanje `cmd` poruka u `pengy-mini-backend` i `pengy-backend` | testovi prolaze (68/68 QEMU, 184/184); C3 pločica **nije** ponovo upisana |
 | 2026-12-15 | A2 | Kowalski: USB upis `2026-12-14_05`, terasa | radi; 3 brownout restarta (napajanje), 26 min bez Wi-Fi-ja bez restarta |
 | 2026-12-15 | B7 | Čuvar Wi-Fi-ja, `restart_by`, nova Wi-Fi polja (`2026-12-15_08`), OTA na Kowalskog | 43/43 QEMU; OTA `confirmed`; prvih 21 min bez prekida, 2 minuta izgubljena u mreži (B8) |
+| 2026-12-17 | B8 | Brojači `mqtt_enqueued`/`mqtt_acked`/`mqtt_expired` (`2026-12-17_09`) | build oba čipa bez upozorenja, 43/43 QEMU; OTA još nije poslat |

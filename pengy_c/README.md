@@ -235,6 +235,8 @@ i na ploču: `cd test; idf.py -p COMx flash monitor`.
 | 2026-12-15 | Kowalski: od 10:39 do 11:05 (lokalno) bez Wi-Fi-ja, LED treptao crveno, **bez restarta**, dok ga korisnik nije ručno restartovao | Nije brownout (on uvek restartuje čip, a nijedan boot diag nije stigao). C++ nije imao gašenje i paljenje interfejsa kao MicroPython, a jedina zaštita bio je restart posle 30 min bez MQTT potvrde. Ispravljeno u `2026-12-15_08` |
 | 2026-12-15 | `2026-12-15_08` (4a02077): čuvar Wi-Fi-ja (`logic/wifi_watchdog.*`), odbijen `esp_wifi_connect` više ne gubi sledeći pokušaj, `restart_by` u boot diag-u, `wifi_failed`/`wifi_iface_restarts`/`wifi_last_reason` u periodičnom | Build `esp32s3` (1 087 040 B) i `esp32` bez upozorenja; **43/43 testova u QEMU-u** (6 novih) |
 | 2026-12-15 | Kowalski: **OTA `_05` → `_08`** (`tools/ota_send.py`, na terasi) | `accepted` → `downloading` → `rebooting` za 12 s, boot `_08` iz `ota_1`, `confirmed` posle ~35 s. Prvih 21 min: 0 Wi-Fi i MQTT prekida, SPS30 400/400, BME280 399/400, SC 16/16, heap stabilan. **Izgubljena 2 minuta** (11:24 i 11:25 lokalno), iako ih je ploča predala MQTT-u (`agg` `count: 7` za 7 mogućih minuta, `mqtt_dropped: 0`): zastoj mreže duži od 30 s, posle kog esp-mqtt briše nepotvrđene poruke (videti ograničenja). Poređenja radi, MicroPython je na istom mestu 7–14.12. isporučivao 97,9–99,9 % minuta dnevno |
+| 2026-12-17 | Kowalski posle 48,5 h na `_08` (analiza baze) | 0 restarta, 0 Wi-Fi prekida, 2 MQTT prekida (oba oko 20:15 UTC), SPS30 58 200 / 0 grešaka, SC 2408/2408. Minuti u bazi: 15.12. 96,7 %, 16.12. 96,0 %, 17.12. (do 11 h) 99,2 %; svi `agg` imaju `count: 10`. U rupama backend više puta prima poruku sa `IsRetained`, dakle ponovo se pretplatio na broker. Na 16.12. su i dve rupe od 13–14 min bez MQTT prekida na uređaju, pa se **deo minuta gubi između brokera i servera**, ne na ploči. To verovatno važi i za 2 minuta od 15.12. iz reda iznad (retained poruka u 11:27 lokalno) |
+| 2026-12-17 | `2026-12-17_09`: `mqtt_enqueued`, `mqtt_acked`, `mqtt_expired` u periodičnom `diag`-u (`CONFIG_MQTT_REPORT_DELETED_MESSAGES=y`) | Build `esp32s3` (1 087 424 B) i `esp32` bez upozorenja; `sdkconfig` se od `_08` razlikuje samo u toj opciji; **43/43 testova u QEMU-u**. Na ploči još nije proban |
 | — | OTA za `esp32` (devkit), dugo posmatranje (24–48 h; Kowalski na terasi od 2026-12-15) | **Nije provereno** |
 
 Ovaj fajl je mesto za dalje beleške o C++ verziji; `../c3_mini` se ne menja.
@@ -245,11 +247,13 @@ Ovaj fajl je mesto za dalje beleške o C++ verziji; `../c3_mini` se ne menja.
   napajanje, od 2026-12-15). Dugo posmatranje tek počinje. ESP32 devkit nije proban.
 - **Nepotvrđene MQTT poruke žive 30 s.** esp-mqtt briše poruku iz outbox-a ako je broker
   ne potvrdi za 30 s (`OUTBOX_EXPIRED_TIMEOUT_MS`, podrazumevano, nismo ga menjali). Zastoj
-  mreže duži od toga, bez prekida veze, gubi te minute, a `mqtt_dropped` ih ne broji
-  (Kowalski 2026-12-15: 2 minuta). Moglo bi da se produži na ~5 min preko `sdkconfig`
-  (`CONFIG_MQTT_USE_CUSTOM_CONFIG` + `CONFIG_MQTT_OUTBOX_EXPIRED_TIMEOUT_MS`, 16 KB outbox-a
-  je dovoljno) i da se brojanje doda preko `CONFIG_MQTT_REPORT_DELETED_MESSAGES`. Nije
-  hitno: MicroPython je gubio slično (videti LISTA_ZADATAKA, B8).
+  mreže duži od toga, bez prekida veze, gubi te minute. `mqtt_dropped` ih ne broji, ali ih
+  od `2026-12-17_09` broji `mqtt_expired` (uz `mqtt_enqueued` i `mqtt_acked`, da se vidi da
+  li se poruka izgubila na uređaju ili između brokera i servera). Rok bi mogao da se produži
+  na ~5 min preko `sdkconfig` (`CONFIG_MQTT_USE_CUSTOM_CONFIG` +
+  `CONFIG_MQTT_OUTBOX_EXPIRED_TIMEOUT_MS`, 16 KB outbox-a je dovoljno). Nije hitno:
+  MicroPython je gubio slično, a podaci 15–17.12. pokazuju da se deo minuta gubi na strani
+  servera (videti LISTA_ZADATAKA, B8).
 - Jedinica pritiska za SC (hPa kao do sada ili Pa) nije potvrđena.
 - Config se menja samo preko USB-a (kao i do sada); nema daljinske izmene.
 - Ako uređaj nema ispravan config, LED brzo trepće crveno i ništa se ne šalje.
