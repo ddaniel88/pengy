@@ -197,6 +197,21 @@ devkit `-Target esp32` (OTA za devkit još nije proveren na ploči).
 
 Preporučeno, ako je menjana logika: testovi u emulatoru, `.\tools\run_tests_qemu.ps1`.
 
+**Ako je menjan `sdkconfig.defaults`:** build folder već ima svoj `sdkconfig`, u kome je
+svaka opcija upisana, i ona isključena (`# CONFIG_... is not set`). Takav red ima prednost
+nad `sdkconfig.defaults`, pa nova opcija bude **tiho zanemarena**: build prođe, a slika je
+bez nje. Pre build-a zato sačuvaj i obriši `sdkconfig` iz build foldera, pa uporedi novi sa
+starim. Razlika treba da bude samo ono što si menjao:
+
+```powershell
+Copy-Item build-esp32s3\sdkconfig $env:TEMP\sdkconfig.old
+Remove-Item build-esp32s3\sdkconfig
+.\tools\build.ps1 -Target esp32s3
+Compare-Object (Get-Content $env:TEMP\sdkconfig.old) (Get-Content build-esp32s3\sdkconfig)
+```
+
+(Provereno 2026-12-17 sa `CONFIG_MQTT_REPORT_DELETED_MESSAGES` za `2026-12-17_09`.)
+
 ### 4.4 Napravi OTA paket
 
 ```powershell

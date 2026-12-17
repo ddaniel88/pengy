@@ -383,4 +383,4 @@ uz tvoje odobrenje:
 | 2026-12-14 | C4 | Preskakanje `cmd` poruka u `pengy-mini-backend` i `pengy-backend` | testovi prolaze (68/68 QEMU, 184/184); C3 pločica **nije** ponovo upisana |
 | 2026-12-15 | A2 | Kowalski: USB upis `2026-12-14_05`, terasa | radi; 3 brownout restarta (napajanje), 26 min bez Wi-Fi-ja bez restarta |
 | 2026-12-15 | B7 | Čuvar Wi-Fi-ja, `restart_by`, nova Wi-Fi polja (`2026-12-15_08`), OTA na Kowalskog | 43/43 QEMU; OTA `confirmed`; prvih 21 min bez prekida, 2 minuta izgubljena u mreži (B8) |
-| 2026-12-17 | B8 | Brojači `mqtt_enqueued`/`mqtt_acked`/`mqtt_expired` (`2026-12-17_09`) | build oba čipa bez upozorenja, 43/43 QEMU; OTA još nije poslat |
+| 2026-12-17 | B8 | Brojači `mqtt_enqueued`/`mqtt_acked`/`mqtt_expired` (`2026-12-17_09`) | build oba čipa bez upozorenja, 43/43 QEMU; OTA na Kowalskog `confirmed` za 58 s, prvi `diag`: 13/13 potvrđeno, 0 isteklo |
